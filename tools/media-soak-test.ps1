@@ -28,6 +28,7 @@ $exe = Get-ChildItem (Join-Path $root "backend\src\OakProyektor.App\bin\Debug") 
 if (-not $exe) { throw "Compila en Debug primero (npm run build en frontend/ y dotnet build)." }
 if (-not $Out) { $dir = Join-Path $root "data"; New-Item -ItemType Directory -Force $dir | Out-Null; $Out = Join-Path $dir ("media-soak-playback-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".csv") }
 
+. (Join-Path $PSScriptRoot "SoakVerdict.ps1")   # el veredicto (pendientes por regresion, sin calentamiento): se prueba aparte con tools\soak-verdict-test.ps1
 Add-Type -TypeDefinition (Get-Content (Join-Path $PSScriptRoot "AudioMeter.cs") -Raw)
 $defaultBefore = [PeakMeter]::DefaultId()
 $data = Join-Path $env:TEMP ("oak-soak-" + [guid]::NewGuid().ToString("N"))
@@ -189,11 +190,11 @@ function New-TestWav([string]$path, [int]$seconds) {
 }
 function Log-Text { (Get-ChildItem "$data\logs" -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Raw }) -join "`n" }
 
-$script:cycle = 0; $script:nextOk = 0; $script:nextFail = 0; $script:backOk = 0; $script:backFail = 0
+$script:cycle = 0; $script:nextOk = 0; $script:nextFail = 0; $script:backOk = 0; $script:backFail = 0; $script:silenceOk = 0; $script:silenceFail = 0; $script:quietOk = 0; $script:quietFail = 0
 $script:rows = New-Object System.Collections.Generic.List[object]
 $script:nextSample = 0.0
 $script:t0 = $null
-$cols = "t_s,cycle,app_private_mb,app_handles,app_threads,panel_renderer_mb,panel_gpu_mb,panel_browser_mb,panel_other_mb,output_renderer_mb,output_gpu_mb,output_browser_mb,output_other_mb,panel_js_heap_mb,output_js_heap_mb,output_nodes,fg_videos,bg_videos,bg_same_node,bg_dropped_frames,panel_longtask_max_ms,panel_longtasks_over_100,next_ok,next_fail,back_ok,back_fail,cmd_failed,media_ended_events,route_church_connected,route_default,route_mismatch,windows_default_unchanged,track_phase,session_peak,log_errors"
+$cols = "t_s,cycle,app_private_mb,app_handles,app_threads,panel_renderer_mb,panel_gpu_mb,panel_browser_mb,panel_other_mb,output_renderer_mb,output_gpu_mb,output_browser_mb,output_other_mb,panel_js_heap_mb,output_js_heap_mb,output_nodes,fg_videos,bg_videos,bg_same_node,bg_dropped_frames,panel_longtask_max_ms,panel_longtasks_over_100,next_ok,next_fail,back_ok,back_fail,silence_ok,silence_fail,quiet_ok,quiet_fail,cmd_failed,media_ended_events,route_church_connected,route_default,route_mismatch,windows_default_unchanged,track_phase,session_peak,log_errors"
 Set-Content -Path $Out -Value $cols -Encoding ASCII
 
 function Sample-Now {
@@ -212,12 +213,12 @@ function Sample-Now {
         $t, $script:cycle, [math]::Round($app.PrivateMemorySize64 / 1MB, 1), $app.HandleCount, $app.Threads.Count,
         $pm.renderer, $pm.gpu, $pm.browser, $pm.other, $om.renderer, $om.gpu, $om.browser, $om.other,
         $po.heap, $oo.heap, $oo.nodes, $oo.fg, $oo.bgv, [int]$oo.same, $oo.dropped, $po.longMax, $po.over100,
-        $script:nextOk, $script:nextFail, $script:backOk, $script:backFail, $po.failed, $po.ended,
+        $script:nextOk, $script:nextFail, $script:backOk, $script:backFail, $script:silenceOk, $script:silenceFail, $script:quietOk, $script:quietFail, $po.failed, $po.ended,
         $(if ($audio) { [int]$audio.route.churchConnected } else { -1 }), $(if ($audio) { [int]$audio.route.usesWindowsDefault } else { -1 }), $(if ($audio) { [int]$audio.route.mismatch } else { -1 }),
         [int]([PeakMeter]::DefaultId() -eq $defaultBefore), $trackPhase, $peak, $logErrors
     ) -join ","
     Add-Content -Path $Out -Value $line -Encoding ASCII
-    $script:rows.Add([pscustomobject]@{ t = $t; appMB = [math]::Round($app.PrivateMemorySize64 / 1MB, 1); panelMB = [math]::Round($pm.renderer + $pm.gpu + $pm.browser + $pm.other, 1); outputMB = [math]::Round($om.renderer + $om.gpu + $om.browser + $om.other, 1); outHeap = $oo.heap; nodes = $oo.nodes; fg = $oo.fg; same = $oo.same; failed = $po.failed; longOver100 = $po.over100; logErrors = $logErrors; unchanged = ([PeakMeter]::DefaultId() -eq $defaultBefore) })
+    $script:rows.Add([pscustomobject]@{ t = $t; appMB = [math]::Round($app.PrivateMemorySize64 / 1MB, 1); panelMB = [math]::Round($pm.renderer + $pm.gpu + $pm.browser + $pm.other, 1); outputMB = [math]::Round($om.renderer + $om.gpu + $om.browser + $om.other, 1); outHeap = $oo.heap; nodes = $oo.nodes; handles = $app.HandleCount; threads = $app.Threads.Count; dropped = $oo.dropped; fg = $oo.fg; same = $oo.same; failed = $po.failed; longOver100 = $po.over100; logErrors = $logErrors; unchanged = ([PeakMeter]::DefaultId() -eq $defaultBefore) })
     Write-Host ("  t={0,5}s ciclo {1,3} app {2,6} MB  panel {3,6} MB  salida {4,6} MB  heap salida {5,5} MB  nodos {6}  videos fg/bg {7}/{8}  seguir ok/fallo {9}/{10}  fallos {11}  pista {12}" -f $t, $script:cycle, [math]::Round($app.PrivateMemorySize64 / 1MB, 0), [math]::Round($pm.renderer + $pm.gpu + $pm.browser + $pm.other, 0), [math]::Round($om.renderer + $om.gpu + $om.browser + $om.other, 0), $oo.heap, $oo.nodes, $oo.fg, $oo.bgv, $script:nextOk, $script:nextFail, $po.failed, $trackPhase)
 }
 # Espera $seconds segundos tomando las muestras que toquen (el muestreo corre entre las acciones: nunca dentro de una pulsacion).
@@ -329,6 +330,12 @@ try {
         Send-Command $cws "media.pause" @{ target = "track" }; Wait-Op 1
         Send-Command $cws "media.resume" @{ target = "track" }; Wait-Op 2
         Send-Command $cws "media.seek" @{ target = "track"; positionMs = 1500 }; Wait-Op 2
+        # «Silencio» (la misma orden que el atajo global): la pista queda en PAUSA y la aplicacion queda en silencio de verdad (medidor de picos por sesion); luego se reanuda como el operador.
+        Send-Command $cws "media.stopAll" @{}; Wait-Op 1.5
+        $afterSilence = Ask $cws "audio.getState" @{}
+        $silencePeak = [double][PeakMeter]::SessionPeak("", (Get-OakPids))
+        if ($afterSilence -and $afterSilence.track -and $afterSilence.track.phase -eq "paused" -and $silencePeak -le 0.005) { $script:silenceOk++ } else { $script:silenceFail++ }
+        Send-Command $cws "media.resume" @{ target = "track" }; Wait-Op 1
         # d) Negro y de vuelta (la pista NO se corta)
         Send-Command $cws "output.setMaster" @{ master = "black" }; Wait-Op 2
         Send-Command $cws "output.setMaster" @{ master = "live" }; Wait-Op 1
@@ -339,7 +346,9 @@ try {
         if ($gone) { $script:backOk++ } else { $script:backFail++ }
         # f) limpiar: Esc quita el texto y detener la pista
         Press $cws "Esc"; Send-Command $cws "media.stop" @{ target = "track" }; Wait-Op 2
-        if ([int](& $fg) -ne 0) { Send-Command $cws "media.stop" @{ target = "foreground" }; Wait-Op 1 }
+        if ([int](& $fg) -ne 0) { Send-Command $cws "media.stop" @{ target = "foreground" }; Wait-Op 1.5 }
+        # Tras detener la pista y quitar el video NO debe sonar nada (el fondo va silenciado).
+        if ([double][PeakMeter]::SessionPeak("", (Get-OakPids)) -le 0.005) { $script:quietOk++ } else { $script:quietFail++ }
     }
     Sample-Now
     $logAll = Log-Text
@@ -361,21 +370,14 @@ finally {
 }
 
 # ───────── 5. Veredicto ─────────
+# Pendientes por regresion tras descartar el calentamiento (tools\SoakVerdict.ps1, probado con tools\soak-verdict-test.ps1): no se deja tapar por un pico del arranque ni engañar por una muestra atipica.
+$verdict = Get-SoakVerdict -Rows $script:rows.ToArray() -SilenceFail $script:silenceFail -QuietFail $script:quietFail
 if ($script:rows.Count -ge 2) {
-    $n = $script:rows.Count; $k = [math]::Min(3, [math]::Max(1, [math]::Floor($n / 3)))
-    function Trend([string]$field) {
-        $first = ($script:rows | Select-Object -First $k | Measure-Object -Property $field -Average).Average
-        $last = ($script:rows | Select-Object -Last $k | Measure-Object -Property $field -Average).Average
-        [pscustomobject]@{ metrica = $field; inicio = [math]::Round($first, 1); final = [math]::Round($last, 1); cambio = [math]::Round($last - $first, 1); max = [math]::Round(($script:rows | Measure-Object -Property $field -Maximum).Maximum, 1) }
-    }
-    Write-Host "`nTendencias (promedio de las primeras $k muestras contra las ultimas $k):" -ForegroundColor Cyan
-    $trends = @("appMB", "panelMB", "outputMB", "outHeap", "nodes") | ForEach-Object { Trend $_ }
-    $trends | Format-Table -AutoSize | Out-String | Write-Host
+    Write-Host "`nTendencias (recta por minimos cuadrados sobre todas las muestras tras el calentamiento):" -ForegroundColor Cyan
+    $verdict.Trends | Format-Table -AutoSize | Out-String | Write-Host
+    foreach ($n in $verdict.Notes) { Write-Host "  AVISO: $n" -ForegroundColor Yellow }
+    foreach ($f in $verdict.Fails) { $fails.Add($f) }
     $last = $script:rows[-1]
-    foreach ($t in $trends) {
-        $limit = if ($t.metrica -eq "nodes") { 50 } elseif ($t.metrica -eq "outHeap") { 20 } else { 150 }
-        if ($t.cambio -gt $limit) { $fails.Add("$($t.metrica) crecio $($t.cambio) en la prueba (limite $limit): posible fuga; mira el CSV") }
-    }
     if (($script:rows | Where-Object { $_.fg -gt 1 }).Count -gt 0) { $fails.Add("hubo mas de un video en primer plano montado a la vez") }
     if (($script:rows | Where-Object { -not $_.same }).Count -gt 0) { $fails.Add("el video de fondo cambio de nodo (se remonto) durante la prueba") }
     if ($last.failed -gt 0) { $fails.Add("hubo $($last.failed) comandos fallidos (command.failed) durante la prueba") }
@@ -385,7 +387,7 @@ if ($script:rows.Count -ge 2) {
     if (($script:rows | Where-Object { -not $_.unchanged }).Count -gt 0 -or ($defaultAfter -and $defaultAfter -ne $defaultBefore)) { $fails.Add("el dispositivo predeterminado de Windows CAMBIO durante la prueba (la aplicacion no debe cambiarlo; ¿lo cambio Windows al conectar un dispositivo?)") }
     if ($last.logErrors -gt 0) { $fails.Add("el registro tiene $($last.logErrors) lineas de error") }
     if ($leak) { $fails.Add("el registro contiene nombres de archivo del operador") }
-    Write-Host ("Ciclos: {0} · «seguir» {1}/{2} · «volver» {3}/{4} · CSV: {5}" -f $script:cycle, $script:nextOk, ($script:nextOk + $script:nextFail), $script:backOk, ($script:backOk + $script:backFail), $Out)
+    Write-Host ("Ciclos: {0} · «seguir» {1}/{2} · «volver» {3}/{4} · Silencio {5}/{6} · silencio tras detener {7}/{8} · concluyente: {9} · CSV: {10}" -f $script:cycle, $script:nextOk, ($script:nextOk + $script:nextFail), $script:backOk, ($script:backOk + $script:backFail), $script:silenceOk, ($script:silenceOk + $script:silenceFail), $script:quietOk, ($script:quietOk + $script:quietFail), $verdict.Conclusive, $Out)
 }
 else { $fails.Add("no se tomaron muestras suficientes") }
 if ($fails.Count -eq 0) { Write-Host "FALLOS: ninguno" -ForegroundColor Green; exit 0 }
