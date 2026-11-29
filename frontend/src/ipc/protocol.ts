@@ -32,7 +32,7 @@
  * v15: alertas rápidas (capa 3): `OutputState.overlays` pasa de `{ items }` a `{ alert }` (`schemaVersion` 3); comandos `alert.show` y `alert.hide` (carril de PRIORIDAD: solo tocan memoria),
  * `alert.setSettings`, `alert.save` y `alert.delete`; queries `alert.getSettings` y `alert.list`; evento `alert.changed` (solo ids). Freeze ya NO congela la alerta.
  */
-export const PROTOCOL_VERSION = 18;
+export const PROTOCOL_VERSION = 19;
 
 export type MessageKind = "command" | "event" | "query" | "reply";
 
@@ -333,6 +333,8 @@ export interface ForegroundMedia {
   fadeOutMs: number;
   backdrop: ForegroundBackdrop;
   onEnd: ForegroundEndAction;
+  /** v19: el video lo cubre por completo (`backdrop: black`) y el ajuste «pausar el fondo mientras el video lo cubra» estaba activo al cargarlo: la salida pausa el fondo y lo reanuda sin reiniciarlo. */
+  pauseBackground: boolean;
 }
 
 export interface OutputState {
@@ -1307,6 +1309,8 @@ export interface AudioSettingsPayload {
   videoFadeInMs: number;
   videoFadeOutMs: number;
   resumeOnDeviceReturn: boolean;
+  /** v19, apagado por defecto: pausar el fondo mientras un video en primer plano lo cubre por completo. Se lee al cargar cada video. */
+  pauseBackgroundUnderVideo: boolean;
 }
 
 /** Reply de `audio.getState` y evento `audio.stateChanged`. `seq` creciente: las réplicas descartan menor o igual. */

@@ -26,6 +26,16 @@ public class ForegroundEngineTests
     }
 
     [Fact]
+    public void The_background_is_asked_to_pause_only_when_the_setting_is_on_AND_the_video_covers_everything()
+    {
+        Assert.False(Play().State.Foreground!.PauseBackground);   // apagado por defecto: el fondo no se toca
+        Assert.False(Play(Request() with { Backdrop = ForegroundBackdrop.Black }).State.Foreground!.PauseBackground);
+        Assert.True(Play(Request() with { PauseBackgroundIfCovered = true }).State.Foreground!.PauseBackground);
+        // Con «mostrar el fondo detrás» el video NO lo cubre (se ve por las franjas): nunca se pausa, aunque el ajuste esté activo.
+        Assert.False(Play(Request() with { PauseBackgroundIfCovered = true, Backdrop = ForegroundBackdrop.Background }).State.Foreground!.PauseBackground);
+    }
+
+    [Fact]
     public void Play_puts_the_video_in_the_foreground_and_leaves_background_content_and_overlays_alone()
     {
         var withLayers = _state

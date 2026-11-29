@@ -152,7 +152,7 @@ public static class IpcCatalog
     /// <c>alert.hide</c> (carril de PRIORIDAD: solo tocan memoria), <c>alert.setSettings</c>, <c>alert.save</c> y <c>alert.delete</c>; queries <c>alert.getSettings</c> y <c>alert.list</c>;
     /// evento <c>alert.changed</c> (resultado de guardar o borrar; solo ids). Freeze ya NO congela la alerta.
     /// </summary>
-    public const int ProtocolVersion = 18;
+    public const int ProtocolVersion = 19;
 
     public static IReadOnlyList<MessageDescriptor> Messages { get; } =
     [

@@ -64,6 +64,14 @@ export function AudioSettingsView({ controller, connected }: { controller: Playb
         Si el MISMO dispositivo vuelve tras desconectarse, reanudar sola la pista que estaba sonando (apagado por defecto)
       </label>
 
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox" disabled={!connected} checked={settings.pauseBackgroundUnderVideo}
+          onChange={(e) => { save({ pauseBackgroundUnderVideo: e.target.checked }); }}
+        />
+        Pausar el fondo mientras el video en primer plano lo cubra por completo (apagado por defecto; útil si con dos videos a la vez se pierden fotogramas; vale desde el próximo video que cargues)
+      </label>
+
       <div className="grid grid-cols-2 gap-2">
         {FADE_FIELDS.map(({ key, label }) => (
           <label key={key} className="flex flex-col gap-1 text-xs font-semibold">

@@ -218,6 +218,7 @@ public partial class ProtocolFormatTests
     private static readonly Dictionary<int, string> PinnedFormat = new()
     {
         [18] = "31b03b84b856fb7d47e5e495fcba46a5f108b4b0ccd3ca83b6a4b5d33fcbd5da",
+        [19] = "ab06c85c06d62b6ee1f085e6b57f590b1d77448515c0a87103e5298dd68c7408",
         [3] = "efee82b9a3b116fe10d0d29f9bc49cc8e4b5c70be8636fbe26a5986846b94d0b",
         [4] = "2acd299b86c38d491db90fe708f4ab670a8a583ba376229ceda88a8440ae8318",
         [5] = "23f336405eb149dc5492da3c76522deab42c4c39bc1db04863c4096c6201998e",

@@ -98,6 +98,19 @@ public sealed class PlaybackIpcTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Pausing_the_background_under_the_video_is_OFF_by_default_and_the_setting_reaches_the_request_only_when_turned_on()
+    {
+        var video = await SeedAsync("testimonio");
+        Assert.False(new AudioSettings().PauseBackgroundUnderVideo);
+        Assert.Null(await CommandErrorAsync(IpcTypes.MediaPlay, Play(video.Id)));
+        Assert.False(_output.ForegroundRequests[0].PauseBackgroundIfCovered);
+
+        await _settings.UpdateAsync(s => s with { Audio = new AudioSettings(PauseBackgroundUnderVideo: true) }, default);
+        Assert.Null(await CommandErrorAsync(IpcTypes.MediaPlay, Play(video.Id)));
+        Assert.True(_output.ForegroundRequests[1].PauseBackgroundIfCovered);
+    }
+
+    [Fact]
     public async Task A_video_starts_by_default_and_an_audio_track_is_loaded_READY_in_pause_by_default()
     {
         var video = await SeedAsync("video");
@@ -220,12 +233,12 @@ public sealed class PlaybackIpcTests : IAsyncLifetime
     [Fact]
     public async Task Invalid_audio_settings_change_nothing_and_a_disconnected_church_device_is_kept_by_its_id()
     {
-        Assert.Equal(AudioErrorCodes.InvalidSettings, await CommandErrorAsync(IpcTypes.AudioSetSettings, new AudioSettingsPayload(null, null, 50, 9000, 0, 0, 0, false)));
+        Assert.Equal(AudioErrorCodes.InvalidSettings, await CommandErrorAsync(IpcTypes.AudioSetSettings, new AudioSettingsPayload(null, null, 50, 9000, 0, 0, 0, false, false)));
         Assert.Equal(new AudioSettings(), _settings.Current.AudioConfig);
 
         // Un dispositivo guardado que hoy no está conectado se CONSERVA (puede volver): setSettings no lo valida contra los conectados.
-        Assert.Null(await CommandErrorAsync(IpcTypes.AudioSetSettings, new AudioSettingsPayload("id-ausente", "Interfaz USB", 70, 100, 200, 300, 400, true)));
-        Assert.Equal(new AudioSettings("id-ausente", "Interfaz USB", 70, 100, 200, 300, 400, true), _settings.Current.AudioConfig);
+        Assert.Null(await CommandErrorAsync(IpcTypes.AudioSetSettings, new AudioSettingsPayload("id-ausente", "Interfaz USB", 70, 100, 200, 300, 400, true, true)));
+        Assert.Equal(new AudioSettings("id-ausente", "Interfaz USB", 70, 100, 200, 300, 400, true, true), _settings.Current.AudioConfig);
     }
 
     [Theory]

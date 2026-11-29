@@ -72,7 +72,7 @@ internal sealed class MediaPlayHandler(
 
         output.PlayForeground(
             new ForegroundRequest(item.Id, result.Media!.Url, item.Name, r.StartPlaying ?? true, volume, cfg.MasterVolumePct, r.Muted, r.Loop,
-                r.FadeInMs ?? cfg.VideoFadeInMs, r.FadeOutMs ?? cfg.VideoFadeOutMs, r.Backdrop, r.OnEnd),
+                r.FadeInMs ?? cfg.VideoFadeInMs, r.FadeOutMs ?? cfg.VideoFadeOutMs, r.Backdrop, r.OnEnd, cfg.PauseBackgroundUnderVideo),
             request.Order);
         return null;
     }
@@ -228,7 +228,7 @@ internal sealed class AudioSetSettingsHandler(ISettingsStore settings, IAudioSer
     public async Task<object?> HandleAsync(IpcEnvelope request, CancellationToken cancellationToken)
     {
         var r = request.GetPayload<AudioSettingsPayload>();
-        var next = new AudioSettings(r.ChurchDeviceId, r.ChurchDeviceName, r.MasterVolumePct, r.TrackFadeInMs, r.TrackFadeOutMs, r.VideoFadeInMs, r.VideoFadeOutMs, r.ResumeOnDeviceReturn);
+        var next = new AudioSettings(r.ChurchDeviceId, r.ChurchDeviceName, r.MasterVolumePct, r.TrackFadeInMs, r.TrackFadeOutMs, r.VideoFadeInMs, r.VideoFadeOutMs, r.ResumeOnDeviceReturn, r.PauseBackgroundUnderVideo);
         if (AudioRules.Validate(next) is { } problem) throw new IpcException(AudioErrorCodes.InvalidSettings, problem);
         await settings.UpdateAsync(s => s with { Audio = next }, cancellationToken).ConfigureAwait(false);
         audio.SettingsApplied();

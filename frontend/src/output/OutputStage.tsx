@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { BackgroundLayer as BackgroundState, ContentLayer as ContentState, OutputState, OverlayLayer as OverlayState } from "@/ipc/protocol";
 import type { BackgroundFailure } from "./background/engine";
 import { CANVAS_HEIGHT, CANVAS_WIDTH, computeCanvasTransform, type CanvasTransform } from "./canvas";
+import { coversBackground, useBackgroundSuspended } from "./foreground/cover";
 import type { ForegroundReport } from "./foreground/player";
 import { BackgroundLayer } from "./layers/BackgroundLayer";
 import { ForegroundLayer } from "./layers/ForegroundLayer";
@@ -52,7 +53,8 @@ export function OutputFrame({ children }: { children: ReactNode }) {
 
 /** Capa 1. Se pinta FUERA del `OutputErrorBoundary` (H8): un error de render del contenido no puede desmontarla ni reiniciar el video de fondo. */
 export function OutputBackground({ state, onBackgroundFailure }: { state: OutputState | null; onBackgroundFailure?: (failure: BackgroundFailure) => void }) {
-  return <BackgroundLayer key="background" background={state?.background ?? BLACK_BACKGROUND} onFailure={onBackgroundFailure} />;
+  const suspended = useBackgroundSuspended(coversBackground(state), state?.foreground?.fadeInMs ?? 0);
+  return <BackgroundLayer key="background" background={state?.background ?? BLACK_BACKGROUND} onFailure={onBackgroundFailure} suspended={suspended} />;
 }
 
 /** Capa de primer plano (v18): el video con audio. Se pinta FUERA del `OutputErrorBoundary`; su orden entre el contenido y las superposiciones lo fija el CSS. */

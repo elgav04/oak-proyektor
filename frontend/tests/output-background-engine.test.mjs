@@ -289,6 +289,36 @@ test("H1: un video que avanza (bucle incluido) nunca se da por atascado", async 
   assert.equal(videos()[0], v);
 });
 
+test("v19: suspendido (cubierto por el video en primer plano) el fondo queda en pausa SIN darlo por atascado; al levantarlo continúa desde donde iba y el conteo empieza de cero", async () => {
+  const { engine, videos, failures } = setup({ stallMs: 40, watchMs: 10 });
+  engine.apply(video("file:///C:/v/a.mp4")); const [v] = videos(); ready(v);
+  v.currentTime = 7.25;
+  engine.setSuspended(true);
+  assert.equal(v.paused, true);
+  const plays = v.__plays;
+  fire(v, "pause"); fire(v, "stalled");
+  await sleep(200);            // varias veces stallMs sin avanzar: no es un atasco, está en pausa a propósito
+  assert.equal(failures.length, 0);
+  assert.equal(v.__loads, 0, "no se recargó");
+  assert.equal(v.__plays, plays, "nadie lo empujó a reproducir");
+  assert.equal(v.currentTime, 7.25);
+  engine.setSuspended(false);
+  assert.equal(v.paused, false, "reanuda");
+  assert.equal(videos()[0], v, "mismo elemento");
+  assert.equal(v.currentTime, 7.25, "sin reiniciar");
+  for (let i = 0; i < 10; i++) { v.currentTime += 0.1; await sleep(10); }
+  assert.equal(failures.length, 0);
+});
+
+test("v19: un fondo que nace (o cambia) mientras está suspendido no se reproduce hasta levantarlo", async () => {
+  const { engine, videos } = setup(NO_WATCH);
+  engine.setSuspended(true);
+  engine.apply(video("file:///C:/v/b.mp4")); const [v] = videos(); ready(v);
+  assert.equal(v.paused, true);
+  engine.setSuspended(false);
+  assert.equal(v.paused, false);
+});
+
 test("H1: el control de avance NO corre con la ventana oculta y se rearma al mostrarse", async () => {
   const { engine, videos, failures } = setup({ stallMs: 30, watchMs: 10 });
   engine.apply(video("file:///C:/v/a.mp4")); const [v] = videos(); ready(v);

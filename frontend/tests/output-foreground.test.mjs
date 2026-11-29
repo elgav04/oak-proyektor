@@ -276,7 +276,7 @@ test("dispose libera todo, incluidos los que están saliendo", () => {
 
 const THEME = { fontFamily: "Arial", fontSize: 72, color: "#FFFFFF", outlineWidth: 0, outlineColor: "#000000", shadowBlur: 0, shadowOffset: 0, shadowColor: "#000000", align: "center", verticalAlign: "middle", lineHeight: 1.2, marginTop: 50, marginRight: 50, marginBottom: 50, marginLeft: 50, autoFit: true, minFontSize: 24 };
 const BG = { kind: "video", color: "#102030", mediaUrl: "file:///C:/v/fondo.mp4", fileName: "fondo.mp4", muted: true, transitionMs: 0, warning: null, retry: 0 };
-const fg = (over = {}) => ({ id: "f1", mediaId: 7, url: URL_A, fileName: "v.mp4", phase: "playing", clipVolumePct: 100, volumePct: 50, muted: false, loop: false, seekMs: 0, seekSeq: 0, fadeInMs: 0, fadeOutMs: 0, backdrop: "black", onEnd: "back", ...over });
+const fg = (over = {}) => ({ id: "f1", mediaId: 7, url: URL_A, fileName: "v.mp4", phase: "playing", clipVolumePct: 100, volumePct: 50, muted: false, loop: false, seekMs: 0, seekSeq: 0, fadeInMs: 0, fadeOutMs: 0, backdrop: "black", onEnd: "back", pauseBackground: false, ...over });
 const full = (master, text, foreground, alert = null) => ({ schemaVersion: 4, revision: 0, master, background: BG, content: { slide: { id: `s-${text}`, blocks: [{ text }], theme: THEME }, transitionMs: 0 }, overlays: { alert }, foreground });
 
 function mount() {
@@ -357,6 +357,92 @@ test("quitar el video funde y libera su elemento; el fondo de debajo no se toca"
 // ───────────── Freeze, visibilidad y atajo de respaldo ─────────────
 
 const snap = (seq, st) => ({ seq, state: st, window: { panelUnresponsive: false, panelAlertOnOutput: false } });
+
+// ───────────── v19: pausar el fondo mientras el video en primer plano lo cubre (ajuste apagado por defecto) ─────────────
+
+test("ajuste APAGADO (pauseBackground: false): el fondo no se toca nunca, ni con el video en pantalla ni al quitarlo", async () => {
+  const m = mount();
+  await m.render(full("live", "x", fg({ fadeInMs: 0 })), 1);
+  const back = m.bgVideo();
+  fire(back, "loadeddata"); fire(m.fgVideo(), "loadeddata");
+  await act(async () => { await sleep(250); });
+  assert.equal(back.paused, false);
+  const plays = back.__plays;
+  await m.render(full("live", "x", fg({ fadeInMs: 0, phase: "paused" })), 2);
+  await m.render(full("live", "x", null), 3);
+  await act(async () => { await sleep(150); });
+  assert.equal(m.bgVideo(), back);
+  assert.equal(back.paused, false);
+  assert.equal(back.__plays, plays, "el fondo no recibió ninguna orden de reproducir ni de pausar");
+});
+
+test("ajuste ACTIVO: tras el fundido de entrada el fondo se PAUSA en su sitio (mismo nodo, currentTime intacto) y al quitar el video se REANUDA sin reiniciarse", async () => {
+  const m = mount();
+  await m.render(full("live", "x", fg({ pauseBackground: true, fadeInMs: 0 })), 1);
+  const back = m.bgVideo();
+  fire(back, "loadeddata"); fire(m.fgVideo(), "loadeddata");
+  back.currentTime = 42.5;
+  assert.equal(back.paused, false, "antes de cubrirlo sigue corriendo");
+  await act(async () => { await sleep(250); });
+  assert.equal(back.paused, true, "cubierto: en pausa");
+  assert.equal(m.bgVideo(), back);
+  assert.equal(back.currentTime, 42.5);
+  const plays = back.__plays;
+  // El motor no debe empujarlo a reproducir ni darlo por atascado mientras tanto.
+  fire(back, "pause");
+  for (let i = 1; i <= 20; i++) await m.render(full("live", `t${i}`, fg({ pauseBackground: true, fadeInMs: 0 })), i + 1);
+  assert.equal(back.paused, true);
+  assert.equal(back.__plays, plays);
+  assert.equal(back.currentTime, 42.5);
+  await m.render(full("live", "x", null), 100);
+  await act(async () => { await sleep(20); });
+  assert.equal(back.paused, false, "se reanuda AL INSTANTE al quitar el video (arranca su fundido de salida)");
+  assert.equal(m.bgVideo(), back, "sin remontar");
+  assert.equal(back.currentTime, 42.5, "sin reiniciar");
+  assert.ok(back.__plays > plays);
+});
+
+test("ajuste ACTIVO: no pausa el fondo durante el fundido de entrada (se vería un fotograma congelado a través del fundido)", async () => {
+  const m = mount();
+  await m.render(full("live", "x", fg({ pauseBackground: true, fadeInMs: 400 })), 1);
+  const back = m.bgVideo();
+  fire(back, "loadeddata"); fire(m.fgVideo(), "loadeddata");
+  await act(async () => { await sleep(200); });
+  assert.equal(back.paused, false, "a media entrada sigue corriendo");
+  await act(async () => { await sleep(450); });
+  assert.equal(back.paused, true);
+});
+
+test("ajuste ACTIVO: Negro, Texto limpio y Logo ocultan el video, así que el fondo vuelve a correr; al volver a Live (con el video en pausa) lo cubre y se pausa otra vez", async () => {
+  const m = mount();
+  await m.render(full("live", "x", fg({ pauseBackground: true })), 1);
+  const back = m.bgVideo();
+  fire(back, "loadeddata"); fire(m.fgVideo(), "loadeddata");
+  await act(async () => { await sleep(200); });
+  assert.equal(back.paused, true);
+  let seq = 1;
+  for (const master of ["black", "clearText", "logo"]) {
+    await m.render(full(master, "x", fg({ pauseBackground: true, phase: "paused" })), ++seq);
+    await act(async () => { await sleep(20); });
+    assert.equal(back.paused, false, `el fondo corre en ${master}`);
+  }
+  await m.render(full("freeze", "x", fg({ pauseBackground: true, phase: "playing" })), ++seq);   // Freeze no oculta el video: lo cubre
+  await act(async () => { await sleep(200); });
+  assert.equal(back.paused, true);
+  assert.equal(m.bgVideo(), back);
+});
+
+test("coversBackground: solo con la marca del backend y con el video visible", async () => {
+  const { coversBackground } = await loadTs("/src/output/foreground/cover.ts");
+  assert.equal(coversBackground(null), false);
+  assert.equal(coversBackground(full("live", "x", null)), false);
+  assert.equal(coversBackground(full("live", "x", fg())), false, "sin la marca no cubre");
+  assert.equal(coversBackground(full("live", "x", fg({ pauseBackground: true }))), true);
+  const { foreground: _omit, ...old } = full("live", "x", null);
+  assert.equal(coversBackground(old), false, "un snapshot sin el campo no falla");
+  for (const master of ["black", "clearText", "logo"]) assert.equal(coversBackground(full(master, "x", fg({ pauseBackground: true }))), false, master);
+  assert.equal(coversBackground(full("freeze", "x", fg({ pauseBackground: true }))), true);
+});
 
 test("Freeze congela el texto y el fondo pero el video en primer plano SIGUE el estado más reciente", () => {
   let v = nextView(null, snap(1, full("live", "uno", fg())));

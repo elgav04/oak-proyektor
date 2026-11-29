@@ -98,7 +98,7 @@ internal sealed class FakeAudioService : IAudioService
 {
     public List<string> Calls { get; } = [];
     public AudioStatePayload GetState() => new(1, new AudioRouteDto(true, null, null, true, null, null, false), [], null,
-        new AudioSettingsPayload(null, null, 50, 500, 800, 400, 400, false), null);
+        new AudioSettingsPayload(null, null, 50, 500, 800, 400, 400, false, false), null);
     public void PlayTrack(long mediaId, string path, long durationMs, bool loop, bool startPlaying, int volumePct, int? fadeInMs, long order) => Calls.Add($"play:{mediaId}:{startPlaying}:{order}");
     public void PauseTrack(long order) => Calls.Add($"pause:{order}");
     public void ResumeTrack(long order) => Calls.Add($"resume:{order}");

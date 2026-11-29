@@ -89,7 +89,7 @@ public sealed record AudioDefaultChangeDto(string? FromName, string? ToName, str
 /// Ajustes de audio (<c>audio.setSettings</c> los sustituye todos; viaja en las dos direcciones: regla más estricta). <c>ChurchDeviceId</c> nulo = «usar el predeterminado de Windows».
 /// </summary>
 public sealed record AudioSettingsPayload(
-    string? ChurchDeviceId, string? ChurchDeviceName, int MasterVolumePct, int TrackFadeInMs, int TrackFadeOutMs, int VideoFadeInMs, int VideoFadeOutMs, bool ResumeOnDeviceReturn);
+    string? ChurchDeviceId, string? ChurchDeviceName, int MasterVolumePct, int TrackFadeInMs, int TrackFadeOutMs, int VideoFadeInMs, int VideoFadeOutMs, bool ResumeOnDeviceReturn, bool PauseBackgroundUnderVideo);
 
 /// <summary>Reply de <c>audio.getState</c> y evento <c>audio.stateChanged</c> (solo cuando cambia algo que no sea la posición). <c>Seq</c> creciente: las réplicas descartan menor o igual.</summary>
 public sealed record AudioStatePayload(

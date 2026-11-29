@@ -27,13 +27,14 @@ public enum ForegroundEndAction
 /// Capa de primer plano (protocolo v18, <c>OutputState.SchemaVersion</c> 4): un video con audio entre el contenido y las superposiciones. El fondo en bucle NO se toca: sigue debajo.
 /// <see cref="Url"/> es una URL <c>file:///</c> de la COPIA local de la biblioteca, ya validada por el backend. <see cref="VolumePct"/> es el volumen EFECTIVO (el del clip ya multiplicado
 /// por el volumen maestro): la salida solo lo aplica. <see cref="SeekMs"/>/<see cref="SeekSeq"/>: «ir a esta posición» se aplica cuando <c>SeekSeq</c> cambia (dos «buscar» a la misma
-/// posición se distinguen); <c>SeekSeq</c> 0 = ninguno. La posición real, la duración y el fin los REPORTA la salida (<c>media.reportProgress</c>); no forman parte del snapshot.
+/// posición se distinguen); <c>SeekSeq</c> 0 = ninguno. <see cref="PauseBackground"/> (v19): el ajuste «pausar el fondo mientras el video lo cubra» estaba activo al cargarlo y el video lo cubre
+/// por completo (<c>backdrop = black</c>): la salida pausa el fondo en cuanto el video es opaco y lo REANUDA (mismo elemento, sin reiniciarlo) al retirarse, al ocultarse o al terminar. La posición real, la duración y el fin los REPORTA la salida (<c>media.reportProgress</c>); no forman parte del snapshot.
 /// </summary>
 public sealed record ForegroundMedia(
     string Id, long MediaId, string Url, string FileName,
     ForegroundPhase Phase, int ClipVolumePct, int VolumePct, bool Muted, bool Loop,
     long SeekMs, int SeekSeq, int FadeInMs, int FadeOutMs,
-    ForegroundBackdrop Backdrop, ForegroundEndAction OnEnd)
+    ForegroundBackdrop Backdrop, ForegroundEndAction OnEnd, bool PauseBackground = false)
 {
     public const int MaxFadeMs = 5000;
     public const int DefaultFadeMs = 400;
@@ -55,7 +56,7 @@ public static class ForegroundErrorCodes
 /// <summary>Lo que <c>media.play</c> pide para el primer plano (ya validado por el handler).</summary>
 public sealed record ForegroundRequest(
     long MediaId, string Url, string FileName, bool StartPlaying, int ClipVolumePct, int MasterVolumePct, bool Muted, bool Loop,
-    int FadeInMs, int FadeOutMs, ForegroundBackdrop Backdrop, ForegroundEndAction OnEnd);
+    int FadeInMs, int FadeOutMs, ForegroundBackdrop Backdrop, ForegroundEndAction OnEnd, bool PauseBackgroundIfCovered = false);
 
 /// <param name="Applied">false = se ignoró (una orden POSTERIOR del operador, p. ej. «Silencio», ya llegó); el estado no cambió.</param>
 public sealed record ForegroundOutcome(OutputState State, bool Applied);
@@ -81,7 +82,9 @@ public sealed class ForegroundEngine
         var phase = r.StartPlaying && !hidden ? ForegroundPhase.Playing : ForegroundPhase.Paused;
         var fg = new ForegroundMedia(
             $"f{++_idCounter}", r.MediaId, r.Url, r.FileName, phase, r.ClipVolumePct, ForegroundMedia.Effective(r.ClipVolumePct, r.MasterVolumePct), r.Muted, r.Loop,
-            0, 0, r.FadeInMs, r.FadeOutMs, r.Backdrop, r.OnEnd);
+            0, 0, r.FadeInMs, r.FadeOutMs, r.Backdrop, r.OnEnd,
+            // Solo se pide pausar el fondo si el video lo CUBRE por completo: con «black» la capa pinta un negro opaco detrás (las franjas no dejan ver el fondo); con «background» se ve por las franjas.
+            r.PauseBackgroundIfCovered && r.Backdrop == ForegroundBackdrop.Black);
         return new ForegroundOutcome(state.WithForeground(fg), true);
     }
 

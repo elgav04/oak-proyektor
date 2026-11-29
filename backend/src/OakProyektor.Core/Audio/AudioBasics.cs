@@ -35,6 +35,8 @@ public static class AudioErrorCodes
 /// o nulo = «usar el predeterminado de Windows». <see cref="ChurchDeviceName"/> es SOLO el último nombre conocido, para mostrarlo si el dispositivo no está conectado (la decisión usa el id).
 /// <see cref="MasterVolumePct"/>: el volumen maestro de pistas y video (50 por defecto: un primer arranque nunca suena fuerte). <see cref="ResumeOnDeviceReturn"/> (APAGADO por defecto):
 /// si el MISMO dispositivo (mismo id) vuelve tras desaparecer, la pista que estaba sonando se reanuda sola; apagado, espera al operador.
+/// <see cref="PauseBackgroundUnderVideo"/> (v19, APAGADO por defecto): mientras un video en primer plano cubre la pantalla por completo, el fondo en bucle se pausa (cuesta fotogramas con dos videos a la vez)
+/// y se reanuda sin reiniciarse al terminar o detenerse. Apagado, el fondo no se toca nunca. Se lee al CARGAR cada video: cambiarlo no afecta al que ya está en pantalla.
 /// </summary>
 public sealed record AudioSettings(
     string? ChurchDeviceId = null,
@@ -44,7 +46,8 @@ public sealed record AudioSettings(
     int TrackFadeOutMs = AudioRules.DefaultTrackFadeOutMs,
     int VideoFadeInMs = AudioRules.DefaultVideoFadeMs,
     int VideoFadeOutMs = AudioRules.DefaultVideoFadeMs,
-    bool ResumeOnDeviceReturn = false);
+    bool ResumeOnDeviceReturn = false,
+    bool PauseBackgroundUnderVideo = false);
 
 public static class AudioRules
 {

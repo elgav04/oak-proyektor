@@ -31,6 +31,11 @@ export interface BackgroundFailure {
  */
 export interface BackgroundEngine {
   apply(spec: BackgroundSpec): void;
+  /**
+   * v19, opcional: «suspendido» = un video en primer plano lo cubre por completo. Pausa el video de fondo EN SU SITIO (mismo elemento, `currentTime` intacto) y deja de empujarlo a
+   * reproducir ni de vigilar su avance; al levantarlo lo reanuda desde donde estaba, sin reiniciarlo. No cambia nada del fondo mientras no se use (apagado por defecto).
+   */
+  setSuspended?(suspended: boolean): void;
   dispose(): void;
 }
 
@@ -100,6 +105,8 @@ export function createSingleVideoEngine(container: HTMLElement, options: EngineO
   let wantedFailed = false;
   let wantedRetry = 0;
   let disposed = false;
+  /** Un video en primer plano lo cubre: el fondo queda en pausa y nadie lo empuja a reproducir ni juzga que «no avanza». */
+  let suspended = false;
 
   const setBase = (color: string, ms: number): void => {
     base.style.transition = `background-color ${String(Math.max(0, ms))}ms linear`;
@@ -203,7 +210,7 @@ export function createSingleVideoEngine(container: HTMLElement, options: EngineO
   };
 
   const ensurePlaying = (layer: MediaLayer): void => {
-    if (layer.kind !== "video" || layer.released || layer.state === "leaving") return;
+    if (layer.kind !== "video" || layer.released || layer.state === "leaving" || suspended) return;
     const video = layer.el as HTMLVideoElement;
     if (!video.paused || video.ended) return;
     // En navegadores reales play() devuelve una promesa; en algunos entornos (y en los tests de DOM) puede no hacerlo: se tolera.
@@ -272,8 +279,14 @@ export function createSingleVideoEngine(container: HTMLElement, options: EngineO
     layer.lastMoveAt = Date.now();
     layer.watchTimer = setInterval(() => {
       if (layer.released || layer.state === "leaving" || doc.hidden || layer.reloading) return;
-      ensurePlaying(layer);
       const now = Date.now();
+      if (suspended) {
+        // En pausa a propósito: no es un atasco. Al reanudar, el conteo de «sin avanzar» empieza de cero.
+        layer.lastTime = video.currentTime;
+        layer.lastMoveAt = now;
+        return;
+      }
+      ensurePlaying(layer);
       if (video.currentTime !== layer.lastTime) {
         layer.lastTime = video.currentTime;
         layer.lastMoveAt = now;
@@ -346,7 +359,7 @@ export function createSingleVideoEngine(container: HTMLElement, options: EngineO
       });
       on("stalled", () => {
         // `stalled` también salta un instante con discos lentos: solo cuenta si el video no avanza durante `stallMs`. Con la ventana oculta no se arma.
-        if (doc.hidden || layer.released || layer.state === "leaving" || layer.stallTimer !== null) return;
+        if (doc.hidden || suspended || layer.released || layer.state === "leaving" || layer.stallTimer !== null) return;
         layer.stallTimer = setTimeout(() => {
           layer.stallTimer = null;
           softFail(layer, "stalled", "stalled");
@@ -422,6 +435,23 @@ export function createSingleVideoEngine(container: HTMLElement, options: EngineO
         return;
       }
       create(next.kind as "image" | "video", next.mediaUrl, next);
+    },
+    setSuspended(next: boolean): void {
+      if (disposed || next === suspended) return;
+      suspended = next;
+      for (const layer of [...layers]) {
+        if (layer.kind !== "video" || layer.released || layer.state === "leaving") continue;
+        const video = layer.el as HTMLVideoElement;
+        if (next) {
+          // Pausa EN SU SITIO: el mismo elemento, `currentTime` intacto; sin vigilancia mientras tanto.
+          disarmStall(layer);
+          try { video.pause(); } catch { /* un elemento roto no debe impedir suspender */ }
+        } else {
+          layer.lastTime = video.currentTime;
+          layer.lastMoveAt = Date.now();
+          ensurePlaying(layer);   // reanuda desde donde estaba; si no llegara a reproducir, el vigilante de avance lo atiende como siempre
+        }
+      }
     },
     dispose(): void {
       if (disposed) return;

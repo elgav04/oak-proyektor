@@ -97,7 +97,7 @@ internal sealed class AudioService : IAudioService, IDisposable
     }
 
     public static AudioSettingsPayload ToPayload(AudioSettings s) =>
-        new(s.ChurchDeviceId, s.ChurchDeviceName, s.MasterVolumePct, s.TrackFadeInMs, s.TrackFadeOutMs, s.VideoFadeInMs, s.VideoFadeOutMs, s.ResumeOnDeviceReturn);
+        new(s.ChurchDeviceId, s.ChurchDeviceName, s.MasterVolumePct, s.TrackFadeInMs, s.TrackFadeOutMs, s.VideoFadeInMs, s.VideoFadeOutMs, s.ResumeOnDeviceReturn, s.PauseBackgroundUnderVideo);
 
     private void Publish()
     {
