@@ -15,6 +15,13 @@ internal sealed class NoBackupWarnings : IBackupStatus
     public Task Finished => Task.CompletedTask;
 }
 
+/// <summary>Sin avisos del mantenimiento de la biblioteca de medios (para los tests de handlers que no los usan).</summary>
+internal sealed class NoLibraryWarnings : OakProyektor.App.Media.IMediaLibraryStatus
+{
+    public IReadOnlyList<string> Warnings => [];
+    public Task FirstRun => Task.CompletedTask;
+}
+
 internal sealed class FixedClock(DateTimeOffset now) : TimeProvider
 {
     public DateTimeOffset Now { get; set; } = now;

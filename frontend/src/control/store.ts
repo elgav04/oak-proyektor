@@ -113,9 +113,15 @@ async function load(requestTimeoutMs: number): Promise<void> {
   applyOutput(output);
   applyDatabase(database);
   // Los avisos de settings.json van aparte: no condicionan la conexión (si esta consulta falla, el panel funciona igual) y, tras un cierre del operador, no reaparecen.
+  refreshSettingsStatus(requestTimeoutMs, false);
+}
+
+/** Pide los avisos de arranque (settings.json, respaldos, biblioteca de medios). `force` = el operador acaba de pedir «Verificar biblioteca»: se muestra aunque antes hubiera cerrado el aviso. */
+function refreshSettingsStatus(requestTimeoutMs: number, force: boolean): void {
   void ipc
     .request("settings.getStatus", {}, requestTimeoutMs)
     .then((status) => {
+      if (force) settingsWarningsDismissed = false;
       if (!settingsWarningsDismissed) useControlStore.setState({ settingsWarnings: status.warnings });
     })
     .catch(() => undefined);
@@ -138,6 +144,10 @@ export function connectControlStore(options?: { retry?: RetryOptions; requestTim
     ipc.subscribe("display.changed", applyDisplays),
     ipc.subscribe("output.stateChanged", applyOutput),
     ipc.subscribe("database.statusChanged", applyDatabase),
+    // «Verificar biblioteca» puede haber movido archivos sin registro a la cuarentena: el aviso sale de settings.getStatus (sin mensajes nuevos).
+    ipc.subscribe("media.changed", (change) => {
+      if (change.kind === "verified") refreshSettingsStatus(options?.requestTimeoutMs ?? 5000, true);
+    }),
     ipc.subscribe("output.backgroundFailed", (failure) => {
       useControlStore.setState({ backgroundFailure: failure });
     }),

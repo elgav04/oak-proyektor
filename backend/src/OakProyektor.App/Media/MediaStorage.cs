@@ -46,6 +46,8 @@ public sealed class MediaStorage(string root)
     public string FilesDir => Path.Combine(Root, "files");
     public string ThumbsDir => Path.Combine(Root, "thumbs");
     public string TmpDir => Path.Combine(Root, "tmp");
+    /// <summary>Archivos de <c>files\</c> sin fila en la BD: NUNCA se borran, se mueven aquí (<c>quarantine\&lt;sello&gt;\files\…</c>) para poder recuperarlos.</summary>
+    public string QuarantineDir => Path.Combine(Root, "quarantine");
     public SemaphoreSlim Gate { get; } = new(1, 1);
 
     public string FilePathFor(string sha256, string ext) => Path.Combine(FilesDir, MediaRules.ShardOf(sha256), MediaRules.StoredFileName(sha256, ext));

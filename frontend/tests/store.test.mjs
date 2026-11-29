@@ -345,3 +345,25 @@ test("H10: cerrar el aviso lo quita y no reaparece al volver a pedir el estado",
   await tick();
   assert.deepEqual(useControlStore.getState().settingsWarnings, [], "el aviso cerrado no vuelve");
 });
+
+test("biblioteca de medios: «Verificar biblioteca» (media.changed verified) vuelve a pedir los avisos y muestra los archivos movidos a la cuarentena, aunque se hubiera cerrado un aviso antes", async () => {
+  connection = connectControlStore({ retry: { baseMs: 5, maxMs: 10 }, requestTimeoutMs: 200 });
+  await tick();
+  answerInitialQueries(1, 1);
+  await tick();
+  send(msg("reply", "settings.getStatus", ok({ warnings: [] }), queries("settings.getStatus").at(-1).id));
+  await tick();
+  dismissSettingsWarnings();
+  const before = queries("settings.getStatus").length;
+
+  send(msg("event", "media.changed", { commandId: "c1", kind: "added", mediaId: 1, count: 0 }));   // otros cambios de la biblioteca no piden nada
+  await tick();
+  assert.equal(queries("settings.getStatus").length, before);
+
+  send(msg("event", "media.changed", { commandId: "c2", kind: "verified", mediaId: null, count: 0 }));
+  await tick();
+  assert.equal(queries("settings.getStatus").length, before + 1, "se vuelve a pedir el estado");
+  send(msg("reply", "settings.getStatus", ok({ warnings: ["Se movieron 2 archivos de la biblioteca de medios a la cuarentena."] }), queries("settings.getStatus").at(-1).id));
+  await tick();
+  assert.deepEqual(useControlStore.getState().settingsWarnings, ["Se movieron 2 archivos de la biblioteca de medios a la cuarentena."]);
+});

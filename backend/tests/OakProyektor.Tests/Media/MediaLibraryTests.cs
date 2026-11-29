@@ -435,7 +435,7 @@ public sealed class MediaLibraryTests : IAsyncLifetime
     // ───────────────────────────── mantenimiento ─────────────────────────────
 
     [Fact]
-    public async Task Maintenance_deletes_leftover_partials_and_orphan_files_marks_missing_and_restores_what_reappears_and_counts_only()
+    public async Task Maintenance_deletes_partials_and_orphan_thumbs_marks_missing_and_restores_what_reappears_and_counts_only()
     {
         var logger = new ListLogger<MediaLibraryMaintenance>();
         var maintenance = new MediaLibraryMaintenance(_repo, _storage, logger);
@@ -446,14 +446,14 @@ public sealed class MediaLibraryTests : IAsyncLifetime
         Directory.CreateDirectory(Path.GetDirectoryName(_storage.FilePathFor(kept))!);
         await File.WriteAllBytesAsync(_storage.FilePathFor(kept), [1, 2, 3]);                  // el de «perdido» NO existe en disco
         var partial = Path.Combine(_storage.TmpDir, "abc.partial"); await File.WriteAllBytesAsync(partial, [9]);
-        var orphan = _storage.FilePathFor(new string('c', 64), ".mp4"); Directory.CreateDirectory(Path.GetDirectoryName(orphan)!); await File.WriteAllBytesAsync(orphan, [9]);
         var orphanThumb = _storage.ThumbPathFor(777); await File.WriteAllBytesAsync(orphanThumb, [9]);
 
         var r1 = await maintenance.VerifyAsync(default);
-        Assert.Equal((2, 1, 0, 2), (r1.Checked, r1.Missing, r1.Restored, r1.OrphanFilesDeleted));
-        Assert.False(File.Exists(partial) || File.Exists(orphan) || File.Exists(orphanThumb));
+        Assert.Equal((2, 1, 0, 0, 1), (r1.Checked, r1.Missing, r1.Restored, r1.Quarantined, r1.OrphanThumbsDeleted));
+        Assert.False(File.Exists(partial) || File.Exists(orphanThumb));
         Assert.True(File.Exists(_storage.FilePathFor(kept)));
         Assert.Equal((MediaStatus.Missing, MediaErrorCodes.MissingFile), ((await _repo.GetAsync(lost.Id, default))!.Status, (await _repo.GetAsync(lost.Id, default))!.StatusCode));
+        Assert.Empty(maintenance.Warnings);
 
         Directory.CreateDirectory(Path.GetDirectoryName(_storage.FilePathFor(lost))!);        // «el USB/disco vuelve»: el archivo reaparece
         await File.WriteAllBytesAsync(_storage.FilePathFor(lost), [1]);
@@ -463,6 +463,74 @@ public sealed class MediaLibraryTests : IAsyncLifetime
         Assert.DoesNotContain(logger.Entries, e => e.Message.Contains("perdido") || e.Message.Contains("conservado"));
     }
 
+    private static string QuarantinedFiles(MediaStorage storage) =>
+        string.Join("|", Directory.Exists(storage.QuarantineDir) ? Directory.EnumerateFiles(storage.QuarantineDir, "*", SearchOption.AllDirectories).Select(f => Path.GetFileName(f)).Order() : []);
+
+    [Fact]
+    public async Task Maintenance_NEVER_deletes_a_file_without_a_row_it_moves_it_to_quarantine_and_tells_the_panel_how_many()
+    {
+        var logger = new ListLogger<MediaLibraryMaintenance>();
+        var maintenance = new MediaLibraryMaintenance(_repo, _storage, logger);
+        _storage.EnsureDirectories();
+        var orphanA = _storage.FilePathFor(new string('c', 64), ".mp4"); Directory.CreateDirectory(Path.GetDirectoryName(orphanA)!); await File.WriteAllBytesAsync(orphanA, [7, 7, 7]);
+        var orphanB = _storage.FilePathFor(new string('d', 64), ".wav"); Directory.CreateDirectory(Path.GetDirectoryName(orphanB)!); await File.WriteAllBytesAsync(orphanB, [8, 8]);
+
+        var r = await maintenance.VerifyAsync(default);
+
+        Assert.Equal(2, r.Quarantined);
+        Assert.False(File.Exists(orphanA) || File.Exists(orphanB));                              // ya no están en files…
+        Assert.Equal($"{new string('c', 64)}.mp4|{new string('d', 64)}.wav", QuarantinedFiles(_storage));   // …pero NO se perdieron
+        var moved = Directory.EnumerateFiles(_storage.QuarantineDir, $"{new string('c', 64)}.mp4", SearchOption.AllDirectories).Single();
+        Assert.Equal(new byte[] { 7, 7, 7 }, await File.ReadAllBytesAsync(moved));               // con su contenido intacto
+        var warning = Assert.Single(maintenance.Warnings);                                        // el panel lo recibe (settings.getStatus)
+        Assert.Contains("2 archivos", warning);
+        Assert.Contains(_storage.QuarantineDir, warning);
+        Assert.DoesNotContain(logger.Entries, e => e.Message.Contains(new string('c', 64)) || e.Message.Contains(_storage.Root));   // el registro lleva solo conteos
+
+        // Otra verificación no vuelve a mover nada ni pierde el aviso; un archivo nuevo sin fila se suma al conteo.
+        var again = await maintenance.VerifyAsync(default);
+        Assert.Equal(0, again.Quarantined);
+        var orphanC = _storage.FilePathFor(new string('e', 64), ".mp4"); Directory.CreateDirectory(Path.GetDirectoryName(orphanC)!); await File.WriteAllBytesAsync(orphanC, [5]);
+        await maintenance.VerifyAsync(default);
+        Assert.Contains("3 archivos", Assert.Single(maintenance.Warnings));
+        Assert.Equal(3, Directory.EnumerateFiles(_storage.QuarantineDir, "*", SearchOption.AllDirectories).Count());
+    }
+
+    [Fact]
+    public async Task Maintenance_at_startup_quarantines_instead_of_deleting_and_signals_the_first_run()
+    {
+        var maintenance = new MediaLibraryMaintenance(_repo, _storage, NullLogger<MediaLibraryMaintenance>.Instance);
+        _storage.EnsureDirectories();
+        var orphan = _storage.FilePathFor(new string('f', 64), ".mp4"); Directory.CreateDirectory(Path.GetDirectoryName(orphan)!); await File.WriteAllBytesAsync(orphan, [4, 4]);
+        Assert.False(maintenance.FirstRun.IsCompleted);
+
+        await maintenance.RunAtStartupAsync(default);
+
+        Assert.True(maintenance.FirstRun.IsCompletedSuccessfully);
+        Assert.False(File.Exists(orphan));
+        Assert.Equal($"{new string('f', 64)}.mp4", QuarantinedFiles(_storage));
+        Assert.Contains("1 archivo ", Assert.Single(maintenance.Warnings));
+    }
+
+    [Fact]
+    public async Task Restoring_an_older_database_without_the_rows_does_not_lose_the_imported_media()
+    {
+        // «Restaurar un respaldo anterior a las importaciones»: la base vuelve sin las filas, la carpeta media conserva los archivos. Aquí se imita quitando las filas por la base.
+        var maintenance = new MediaLibraryMaintenance(_repo, _storage, NullLogger<MediaLibraryMaintenance>.Instance);
+        _storage.EnsureDirectories();
+        var a = await _repo.InsertAsync(NewItem("importado A", sha: new string('1', 64)), default);
+        var b = await _repo.InsertAsync(NewItem("importado B", sha: new string('2', 64)), default);
+        foreach (var m in new[] { a, b }) { Directory.CreateDirectory(Path.GetDirectoryName(_storage.FilePathFor(m))!); await File.WriteAllBytesAsync(_storage.FilePathFor(m), [(byte)m.Id, 1, 2]); }
+        var pathA = _storage.FilePathFor(a); var pathB = _storage.FilePathFor(b);
+        await _repo.DeleteAsync(a.Id, default); await _repo.DeleteAsync(b.Id, default);          // la base «anterior» no los conoce
+
+        await maintenance.RunAtStartupAsync(default);                                              // el arranque tras restaurar
+
+        Assert.False(File.Exists(pathA) || File.Exists(pathB));
+        Assert.Equal($"{new string('1', 64)}.mp4|{new string('2', 64)}.mp4", QuarantinedFiles(_storage));   // siguen en disco, recuperables
+        Assert.Contains("2 archivos", Assert.Single(maintenance.Warnings));
+        Assert.Equal(0, (await _repo.ListAsync(new MediaQuery(), default)).TotalItems);            // no se inventaron filas
+    }
     [Fact]
     public async Task Maintenance_waits_for_a_running_import_instead_of_deleting_its_files()
     {

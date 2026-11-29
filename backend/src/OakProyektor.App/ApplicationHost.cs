@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using OakProyektor.Data;
 using OakProyektor.Ipc;
@@ -163,6 +163,7 @@ internal sealed class ApplicationHost : IAsyncDisposable
         services.AddSingleton<Data.Media.IMediaRepository, Data.Media.MediaRepository>();
         services.AddSingleton<Media.MediaImportService>();
         services.AddSingleton<Media.MediaLibraryMaintenance>();
+        services.AddSingleton<Media.IMediaLibraryStatus>(sp => sp.GetRequiredService<Media.MediaLibraryMaintenance>());
         services.AddSingleton<IIpcHandler, Handlers.MediaListHandler>();
         services.AddSingleton<IIpcHandler, Handlers.MediaGetHandler>();
         services.AddSingleton<IIpcHandler, Handlers.MediaImportHandler>();
