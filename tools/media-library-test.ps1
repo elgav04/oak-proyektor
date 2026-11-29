@@ -162,7 +162,7 @@ try {
     $empty = Join-Path $src "$SECRET vacio.mp4"; [IO.File]::WriteAllBytes($empty, (New-Object byte[] 0))
 
     # ───────── Ayudas para manejar la INTERFAZ REAL del panel ─────────
-    [void](Eval $cws '(() => { window.__longTasks = []; window.__marks = []; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__longTasks.push({ s: Math.round(e.startTime), d: Math.round(e.duration) }); }).observe({ entryTypes: ["longtask"] }); } catch (e) {} return true; })()')
+    [void](Eval $cws '(() => { window.__longTasks = []; window.__marks = []; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__longTasks.push({ s: Math.round(e.startTime), d: Math.round(e.duration) }); }).observe({ entryTypes: ["longtask"] }); } catch (e) {} window.__loaf = []; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__loaf.push({ s: Math.round(e.startTime), d: Math.round(e.duration), b: Math.round(e.blockingDuration || 0), r: Math.round(e.renderStart ? e.renderStart - e.startTime : 0), l: Math.round(e.styleAndLayoutStart ? e.styleAndLayoutStart - e.startTime : 0), sc: (e.scripts || []).map((x) => (x.invoker || x.type || "") + "|" + Math.round(x.duration) + "|" + (x.sourceFunctionName || "")) }); }).observe({ type: "long-animation-frame", buffered: true }); } catch (e) {} return true; })()')
     [void](Eval $cws '(() => { const b = [...document.querySelectorAll("nav button")].find((x) => x.textContent.startsWith("Biblioteca")); b.click(); return true; })()')
     Start-Sleep -Seconds 1
     function Panel($js) { Eval $cws $js 10000 }
@@ -269,7 +269,9 @@ try {
     $long = (Panel 'JSON.stringify(window.__longTasks)') | ConvertFrom-Json
     $over = @($long | Where-Object { $_.d -ge 100 })
     Check ($over.Count -eq 0) "ninguna tarea del hilo principal del panel supero 100 ms durante todas las importaciones (tareas largas: $(@($long).Count), maxima $(if (@($long).Count) { ($long | Measure-Object d -Maximum).Maximum } else { 0 }) ms)"
-    foreach ($lt in $long) { $near = ((Panel ("JSON.stringify(window.__marks.filter((m) => m[1] <= " + $lt.s + ").slice(-1))")) | ConvertFrom-Json); Write-Host ("        tarea larga {0} ms en t={1} tras la marca: {2}" -f $lt.d, $lt.s, (@($near)[0] -join " @ ")) }
+    $loaf = (Panel 'JSON.stringify(window.__loaf.filter((x) => x.d >= 50))') | ConvertFrom-Json
+foreach ($lf in $loaf) { Write-Host ("        marco largo {0} ms (bloqueo {1}, render tras {2}, estilo/layout tras {3}) en t={4}: {5}" -f $lf.d, $lf.b, $lf.r, $lf.l, $lf.s, ($lf.sc -join " ; ")) }
+foreach ($lt in $long) { $near = ((Panel ("JSON.stringify(window.__marks.filter((m) => m[1] <= " + $lt.s + ").slice(-1))")) | ConvertFrom-Json); Write-Host ("        tarea larga {0} ms en t={1} tras la marca: {2}" -f $lt.d, $lt.s, (@($near)[0] -join " @ ")) }
     $logText = (Get-ChildItem (Join-Path $data "logs") -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Raw -Encoding UTF8 }) -join "`n"
     Check ($logText.Length -gt 0) "hay registro de la aplicacion"
     Check ($logText -notmatch $SECRET -and $logText -notmatch "ñandu" -and $logText -notmatch "Anuncio 100%") "el registro NO contiene nombres de archivo del operador"

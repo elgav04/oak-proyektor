@@ -32,13 +32,32 @@ function drawCover(ctx: CanvasRenderingContext2D, source: CanvasImageSource, sw:
   ctx.drawImage(source, (THUMB_W - w) / 2, (THUMB_H - h) / 2, w, h);
 }
 
-function jpegBase64(canvas: HTMLCanvasElement): string | null {
+const yieldThread = (): Promise<void> => new Promise<void>((r) => { setTimeout(r, 0); });
+
+function blobToBase64(blob: Blob): Promise<string | null> {
+  return new Promise<string | null>((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const url = typeof reader.result === "string" ? reader.result : "";
+      const comma = url.indexOf(",");
+      resolve(comma >= 0 && url.startsWith("data:image/jpeg") ? url.slice(comma + 1) : null);
+    };
+    reader.onerror = () => { resolve(null); };
+    reader.readAsDataURL(blob);
+  });
+}
+
+/**
+ * Codifica la miniatura FUERA del hilo principal: `toBlob` codifica en otro hilo y `FileReader` convierte aparte, y se cede el hilo entre pasos. (`toDataURL` codificaba el JPEG, hasta 3 veces,
+ * dentro del manejador de `seeked`: una tarea de ~110 ms medida en la prueba real, contra el l�mite de 100 ms de la higiene del panel.)
+ */
+async function jpegBase64(canvas: HTMLCanvasElement): Promise<string | null> {
   for (const q of [0.7, 0.5, 0.3]) {
-    const url = canvas.toDataURL("image/jpeg", q);
-    const comma = url.indexOf(",");
-    if (comma < 0 || !url.startsWith("data:image/jpeg")) return null;
-    const b64 = url.slice(comma + 1);
-    if (b64.length <= THUMB_MAX_B64) return b64;
+    await yieldThread();
+    const blob = await new Promise<Blob | null>((resolve) => { canvas.toBlob(resolve, "image/jpeg", q); });
+    if (!blob) return null;
+    if (Math.ceil(blob.size / 3) * 4 > THUMB_MAX_B64) continue;
+    return blobToBase64(blob);
   }
   return null;
 }
@@ -69,19 +88,19 @@ export function createBrowserProbeRunner(doc: Document = document, timeoutMs = 8
       const canvas = doc.createElement("canvas");
       canvas.width = THUMB_W;
       canvas.height = THUMB_H;
-      const thumb = (source: CanvasImageSource, sw: number, sh: number): string | null => {
+      const thumb = async (source: CanvasImageSource, sw: number, sh: number): Promise<string | null> => {
         if (!wantThumbnail || sw <= 0 || sh <= 0) return null;
         try {
-          const ctx = canvas.getContext("2d");
+          const ctx = canvas.getContext("2d", { willReadFrequently: true });
           if (!ctx) return null;
           drawCover(ctx, source, sw, sh);
-          return jpegBase64(canvas);
+          return await jpegBase64(canvas);
         } catch { return null; }
       };
 
       if (item.kind === "image") {
         const img = doc.createElement("img");
-        img.onload = () => { finish({ ok: true, durationMs: null, width: img.naturalWidth || null, height: img.naturalHeight || null, errorCode: null, thumbnailBase64: thumb(img, img.naturalWidth, img.naturalHeight) }); };
+        img.onload = () => { const w = img.naturalWidth; const h = img.naturalHeight; void thumb(img, w, h).then((t) => { finish({ ok: true, durationMs: null, width: w || null, height: h || null, errorCode: null, thumbnailBase64: t }); }); };
         img.onerror = () => { fail("decode"); };
         cleanup = () => { img.onload = null; img.onerror = null; img.removeAttribute("src"); };
         img.src = url;
@@ -95,6 +114,7 @@ export function createBrowserProbeRunner(doc: Document = document, timeoutMs = 8
       el.addEventListener("error", () => { fail(codeOf()); });
       cleanup = () => { el.pause(); el.removeAttribute("src"); el.load(); };
 
+      let capturing = false;
       if (el instanceof HTMLVideoElement) {
         el.addEventListener("loadedmetadata", () => {
           const duration = Number.isFinite(el.duration) ? el.duration : 0;
@@ -104,7 +124,10 @@ export function createBrowserProbeRunner(doc: Document = document, timeoutMs = 8
         el.addEventListener("seeked", () => {
           if (el.videoWidth <= 0) { fail("decode"); return; }
           const duration = Number.isFinite(el.duration) ? Math.round(el.duration * 1000) : null;
-          finish({ ok: true, durationMs: duration, width: el.videoWidth, height: el.videoHeight, errorCode: null, thumbnailBase64: thumb(el, el.videoWidth, el.videoHeight) });
+          if (capturing) return;
+          capturing = true;
+          const w = el.videoWidth; const h = el.videoHeight;
+          void thumb(el, w, h).then((t) => { finish({ ok: true, durationMs: duration, width: w, height: h, errorCode: null, thumbnailBase64: t }); });
         });
       } else {
         el.addEventListener("canplay", () => {
@@ -194,3 +217,4 @@ export function createMediaVerifier(options: VerifierOptions): MediaVerifier {
     stop() { flags.stopped = true; queue.length = 0; queued.clear(); },
   };
 }
+
