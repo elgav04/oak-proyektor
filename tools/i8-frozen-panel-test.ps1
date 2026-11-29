@@ -19,8 +19,7 @@ $data = Join-Path $env:TEMP ("oak-i8-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory $data | Out-Null
 $env:OAK_DATA_DIR = $data; $env:OAK_NO_DIALOG = "1"
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=0"   # panel y salida son navegadores distintos: cada uno elige su puerto (se lee de DevToolsActivePort)
-$proc = Start-Process $exe.FullName -PassThru
-Remove-Item Env:\WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+$proc = $null   # la aplicacion se lanza DENTRO del try (mas abajo): si algo falla, el finally la cierra siempre
 
 function Get-PortFor($which) {
     $dir = if ($which -eq "output") { "WebView2-output" } else { "WebView2" }
@@ -76,6 +75,8 @@ function Get-Renderers {
 
 $result = [ordered]@{}
 try {
+    $proc = Start-Process $exe.FullName -PassThru   # dentro del try: cualquier fallo desde aqui pasa por el finally, que cierra SIEMPRE esta instancia (por su PID)
+    Remove-Item Env:\WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS -ErrorAction SilentlyContinue
     # 1. Esperar al panel
     $control = $null
     for ($i = 0; $i -lt 40 -and -not $control; $i++) { Start-Sleep -Milliseconds 500; $control = Get-Targets "control" | Where-Object { $_.type -eq "page" -and $_.url -match "index\.html" } | Select-Object -First 1 }
@@ -297,6 +298,8 @@ new Promise((resolve) => {
     if ($AfterFreeze) { $result.afterFreeze = (& $AfterFreeze $proc $Port $data | Out-String).Trim() }
 }
 finally {
+    # Lo PRIMERO: cerrar la aplicacion que lanzo este script (solo su PID), pase lo que pase con lo demas del finally.
+    try { if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } } catch { }
     $result.GetEnumerator() | ForEach-Object { "{0}: {1}" -f $_.Key, $_.Value }
     if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }   # solo el PID que arrancamos
     Start-Sleep -Seconds 1

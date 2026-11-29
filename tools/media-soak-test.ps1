@@ -34,8 +34,7 @@ $data = Join-Path $env:TEMP ("oak-soak-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory $data | Out-Null
 $env:OAK_DATA_DIR = $data; $env:OAK_NO_DIALOG = "1"
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=0"
-$proc = Start-Process $exe.FullName -PassThru
-Remove-Item Env:\WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+$proc = $null   # la aplicacion se lanza DENTRO del try (mas abajo): si algo falla, el finally la cierra siempre
 
 function Get-PortFor($which) {
     $dir = if ($which -eq "output") { "WebView2-output" } else { "WebView2" }
@@ -236,6 +235,8 @@ $fg = { Eval $ows 'document.querySelectorAll("[data-layer=foreground] video").le
 $fails = New-Object System.Collections.Generic.List[string]
 $SECRET = "SECRETO-OPERADOR"
 try {
+    $proc = Start-Process $exe.FullName -PassThru   # dentro del try: cualquier fallo desde aqui pasa por el finally, que cierra SIEMPRE esta instancia (por su PID)
+    Remove-Item Env:\WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS -ErrorAction SilentlyContinue
     # ───────── 1. Panel y salida ─────────
     $control = $null
     for ($i = 0; $i -lt 40 -and -not $control; $i++) { Start-Sleep -Milliseconds 500; $control = Get-Targets "control" | Where-Object { $_.type -eq "page" -and $_.url -match "index\.html" } | Select-Object -First 1 }
@@ -350,6 +351,8 @@ catch {
     $fails.Add("la prueba se interrumpio: " + $_.Exception.Message)
 }
 finally {
+    # Lo PRIMERO: cerrar la aplicacion que lanzo este script (solo su PID), pase lo que pase con lo demas del finally.
+    try { if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } } catch { }
     try { $ows.Dispose(); $cws.Dispose() } catch { }
     if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
     Start-Sleep -Seconds 2

@@ -13,8 +13,7 @@ $exe = Get-ChildItem (Join-Path $root "backend\src\OakProyektor.App\bin\Debug") 
 $data = Join-Path $env:TEMP ("oak-i8b-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory $data | Out-Null
 $env:OAK_DATA_DIR = $data; $env:OAK_NO_DIALOG = "1"; $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=0"
-$proc = Start-Process $exe.FullName -PassThru
-Remove-Item Env:\WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+$proc = $null   # la aplicacion se lanza DENTRO del try (mas abajo): si algo falla, el finally la cierra siempre
 
 # Con -Split cada navegador (panel / salida) elige su puerto: se lee de su carpeta de perfil (DevToolsActivePort)
 function Get-PortFor($pattern) {
@@ -76,6 +75,8 @@ function Get-ProcessSummary {
 $measure = 'new Promise((resolve) => { const t0 = performance.now(); let frames = 0; (function tick() { frames++; if (performance.now() - t0 >= 1000) resolve(frames); else requestAnimationFrame(tick); })(); })'
 $out = [ordered]@{}
 try {
+    $proc = Start-Process $exe.FullName -PassThru   # dentro del try: cualquier fallo desde aqui pasa por el finally, que cierra SIEMPRE esta instancia (por su PID)
+    Remove-Item Env:\WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS -ErrorAction SilentlyContinue
     $control = $null
     for ($i = 0; $i -lt 40 -and -not $control; $i++) { Start-Sleep -Milliseconds 500; $control = Get-Page "index\.html" }
     $cws = Connect-Cdp $control.webSocketDebuggerUrl; Start-Sleep -Seconds 2
@@ -117,6 +118,8 @@ try {
     }
 }
 finally {
+    # Lo PRIMERO: cerrar la aplicacion que lanzo este script (solo su PID), pase lo que pase con lo demas del finally.
+    try { if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } } catch { }
     $out.GetEnumerator() | ForEach-Object { "{0}: {1}" -f $_.Key, $_.Value }
     if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
     Start-Sleep -Seconds 1

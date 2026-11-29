@@ -22,8 +22,7 @@ $data = Join-Path $env:TEMP ("oak-medialib-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory $data | Out-Null
 $env:OAK_DATA_DIR = $data; $env:OAK_NO_DIALOG = "1"
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=0"
-$proc = Start-Process $exe.FullName -PassThru
-Remove-Item Env:\WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+$proc = $null   # la aplicacion se lanza DENTRO del try (mas abajo): si algo falla, el finally la cierra siempre
 
 function Get-PortFor($which) {
     $dir = if ($which -eq "output") { "WebView2-output" } else { "WebView2" }
@@ -123,6 +122,8 @@ $fails = New-Object System.Collections.Generic.List[string]
 function Check([bool]$ok, [string]$what) { if ($ok) { Write-Host "  ok    $what" } else { Write-Host "  FALLA $what" -ForegroundColor Red; $script:fails.Add($what) } }
 $SECRET = "SECRETO-OPERADOR"
 try {
+    $proc = Start-Process $exe.FullName -PassThru   # dentro del try: cualquier fallo desde aqui pasa por el finally, que cierra SIEMPRE esta instancia (por su PID)
+    Remove-Item Env:\WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS -ErrorAction SilentlyContinue
     $control = $null
     for ($i = 0; $i -lt 40 -and -not $control; $i++) { Start-Sleep -Milliseconds 500; $control = Get-Targets "control" | Where-Object { $_.type -eq "page" -and $_.url -match "index\.html" } | Select-Object -First 1 }
     if (-not $control) { throw "No aparecio el panel" }
@@ -282,6 +283,8 @@ foreach ($lt in $long) { $near = ((Panel ("JSON.stringify(window.__marks.filter(
     $result.FALLOS = if ($fails.Count -eq 0) { "ninguno" } else { $fails -join " || " }
 }
 finally {
+    # Lo PRIMERO: cerrar la aplicacion que lanzo este script (solo su PID), pase lo que pase con lo demas del finally.
+    try { if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } } catch { }
     $result.GetEnumerator() | ForEach-Object { "{0}: {1}" -f $_.Key, $_.Value }
     if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }   # solo el PID que arrancamos
     Start-Sleep -Seconds 1
