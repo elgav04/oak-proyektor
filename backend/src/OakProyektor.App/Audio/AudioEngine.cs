@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging;
 using OakProyektor.Core.Audio;
 using OakProyektor.Core.Output;
 using OakProyektor.Ipc.Messages;
@@ -30,6 +30,7 @@ internal sealed class AudioEngine : IDisposable
 
     private IAudioPlayback? _pb;
     private bool _hasTrack;
+    private long _haltCount;           // sube con cada «pausar» o «Silencio» ACEPTADO: una reapertura en curso (reanudar, regreso del dispositivo) que lo vea cambiado no se instala
     private long _generation;          // sube con cada pista nueva o detenida: una apertura o una reanudación automática antigua no puede instalarse sobre otra
     private long _mediaId;
     private string? _path;
@@ -138,6 +139,7 @@ internal sealed class AudioEngine : IDisposable
         lock (_gate)
         {
             if (!_order.AllowHalt(order)) return;
+            _haltCount++;   // también cancela una reapertura en vuelo (reanudar que aún está abriendo el dispositivo)
             if (_pb is null || _phase != AudioTrackPhase.Playing) return;
             _pb.Pause(fadeMs);
             _phase = AudioTrackPhase.Paused;
@@ -146,24 +148,45 @@ internal sealed class AudioEngine : IDisposable
     }
 
     /// <summary>Reanuda una pista en pausa, terminada o que perdió el dispositivo. Con «dispositivo de la iglesia» desconectado lanza <c>media.deviceNotFound</c>: no pasa a otro.</summary>
-    public void Resume(long order, int fadeInMs)
+    public Task Resume(long order, int fadeInMs)
     {
-        long gen = 0; string path = ""; bool loop = false; long at = 0; var reopen = false;
+        long gen = 0; string path = ""; bool loop = false; long at = 0; var reopen = false; long halts = 0;
         lock (_gate)
         {
-            if (!_order.AllowPlay(order)) return;
+            if (!_order.AllowPlay(order)) return Task.CompletedTask;
             if (!_hasTrack) throw new AudioException(AudioErrorCodes.NothingPlaying, AudioRules.MessageFor(AudioErrorCodes.NothingPlaying));
-            if (_phase == AudioTrackPhase.Playing) return;
+            if (_phase == AudioTrackPhase.Playing) return Task.CompletedTask;
             if (_pb is not null) { _pb.Play(fadeInMs); _phase = AudioTrackPhase.Playing; }   // estaba en pausa (o lista): sigue donde iba
             else
             {
                 // Sin reproductor abierto (terminó, perdió el dispositivo o falló): se vuelve a abrir en el dispositivo que corresponda AHORA.
-                reopen = true; gen = ++_generation; path = _path!; loop = _loop; at = _phase == AudioTrackPhase.Ended ? 0 : _savedPositionMs;
+                reopen = true; gen = ++_generation; path = _path!; loop = _loop; at = _phase == AudioTrackPhase.Ended ? 0 : _savedPositionMs; halts = _haltCount;
             }
         }
-        if (reopen) ReopenAndPlay(gen, path, loop, at, fadeInMs); else Raise();
+        if (!reopen) { Raise(); return Task.CompletedTask; }
+        // Reabrir el dispositivo y el archivo puede tardar (USB o Bluetooth recién conectado): NUNCA en el hilo que atiende la orden (el carril EN VIVO de la proyección). Se hace en el pool y
+        // el resultado (o el fallo) llega al panel por el estado de la pista; el hilo que llama vuelve al instante.
+        return Task.Run(() => ReopenSafely(gen, path, loop, at, fadeInMs, halts));
     }
-    private void ReopenAndPlay(long gen, string path, bool loop, long at, int fadeInMs)
+
+    /// <summary>La reapertura de una orden del operador, en el pool: un fallo no puede lanzar a nadie, queda en el estado de la pista (código y mensaje sin nombres ni rutas) y se avisa al panel.</summary>
+    private void ReopenSafely(long gen, string path, bool loop, long at, int fadeInMs, long halts)
+    {
+        try { ReopenAndPlay(gen, path, loop, at, fadeInMs, halts); }
+        catch (Exception ex)
+        {
+            var code = ex is AudioException ae ? ae.Code : AudioErrorCodes.PlayFailed;
+            if (ex is not AudioException) _logger.LogWarning(ex, "No se pudo reanudar la pista {MediaId}", _mediaId);
+            lock (_gate)
+            {
+                if (_disposed || gen != _generation || !_hasTrack) return;
+                _errorCode = code; _errorMessage = AudioRules.MessageFor(code);   // la fase no cambia: sigue en pausa / terminada / dispositivo perdido, lista para volver a intentarlo
+            }
+            Raise();
+        }
+    }
+
+    private void ReopenAndPlay(long gen, string path, bool loop, long at, int fadeInMs, long halts)
     {
         IAudioPlayback pb;
         string? opened;
@@ -182,7 +205,8 @@ internal sealed class AudioEngine : IDisposable
         var install = false;
         lock (_gate)
         {
-            if (!_disposed && gen == _generation && _hasTrack)
+            // Un «pausar» o «Silencio» aceptado mientras se abría el dispositivo gana: lo abierto no suena.
+            if (!_disposed && gen == _generation && _hasTrack && halts == _haltCount)
             {
                 _pb = pb; _openedDeviceId = opened; _errorCode = null; _errorMessage = null;
                 pb.Ended += (reason, message) => OnEnded(pb, reason, message);
@@ -242,7 +266,7 @@ internal sealed class AudioEngine : IDisposable
         var changed = false;
         lock (_gate)
         {
-            _order.AllowHalt(order);
+            if (_order.AllowHalt(order)) _haltCount++;   // un «reproducir» que aún abre el dispositivo NO sonará después del Silencio
             if (_pb is not null && _phase == AudioTrackPhase.Playing)
             {
                 _pb.Pause(AudioRules.SilenceFadeMs);
@@ -259,7 +283,7 @@ internal sealed class AudioEngine : IDisposable
     {
         try
         {
-            bool resume = false; long gen = 0; string path = ""; bool loop = false; long at = 0; int fade = 0;
+            bool resume = false; long gen = 0; string path = ""; bool loop = false; long at = 0; int fade = 0; long halts = 0;
             lock (_gate)
             {
                 if (_disposed || !_hasTrack) { }
@@ -267,11 +291,11 @@ internal sealed class AudioEngine : IDisposable
                 else if (_phase == AudioTrackPhase.DeviceLost && _pb is null && _settings().ResumeOnDeviceReturn && _openedDeviceId is { } back && IsActive(back))
                 {
                     // Vuelve el MISMO dispositivo (mismo id) y el ajuste lo permite: reanuda sola, donde se quedó.
-                    resume = true; gen = ++_generation; path = _path!; loop = _loop; at = _savedPositionMs; fade = _settings().TrackFadeInMs;
+                    resume = true; gen = ++_generation; path = _path!; loop = _loop; at = _savedPositionMs; fade = _settings().TrackFadeInMs; halts = _haltCount;
                 }
             }
             Raise();   // la ruta (predeterminado de Windows, dispositivos) pudo cambiar aunque la pista no
-            if (resume) _ = Task.Run(() => { try { ReopenAndPlay(gen, path, loop, at, fade); } catch (Exception ex) { _logger.LogWarning(ex, "No se pudo reanudar la pista al volver el dispositivo"); } });
+            if (resume) _ = Task.Run(() => ReopenSafely(gen, path, loop, at, fade, halts));
         }
         catch (Exception ex) { _logger.LogError(ex, "Falló el tratamiento de un cambio de dispositivos de audio"); }
     }

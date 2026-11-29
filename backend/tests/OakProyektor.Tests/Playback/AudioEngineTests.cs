@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Abstractions;
 using OakProyektor.App.Audio;
 using OakProyektor.Core.Audio;
 using OakProyektor.Ipc.Messages;
@@ -90,14 +90,16 @@ public class AudioEngineTests : IDisposable
         _backend.Playbacks[0].PositionMs = 9_000;
         _devices.Disconnect(Usb.Id);
 
-        Assert.Equal(AudioErrorCodes.DeviceNotFound, Assert.Throws<AudioException>(() => _engine.Resume(2, 300)).Code);
+        _engine.Resume(2, 300).Wait(TimeSpan.FromSeconds(5));   // ya no lanza: la reapertura va en el pool y el fallo queda en el estado de la pista
+        Assert.Equal(AudioErrorCodes.DeviceNotFound, _engine.Snapshot()!.ErrorCode);
+        Assert.Equal(AudioTrackPhase.DeviceLost, _engine.Snapshot()!.Phase);
         Assert.Single(_backend.Opened);
 
         _devices.Connect(Usb);   // vuelve el MISMO dispositivo, pero el ajuste «reanudar solo» está apagado
         Assert.Equal(AudioTrackPhase.DeviceLost, _engine.Snapshot()!.Phase);
         Assert.Single(_backend.Opened);
 
-        _engine.Resume(3, 300);   // el operador decide
+        Assert.True(_engine.Resume(3, 300).Wait(TimeSpan.FromSeconds(5)));   // el operador decide
         Assert.Equal(2, _backend.Opened.Count);
         Assert.Equal(Usb.Id, _backend.Opened[1].DeviceId);
         Assert.Contains("seek:9000", _backend.Playbacks[1].Calls);
@@ -200,7 +202,7 @@ public class AudioEngineTests : IDisposable
         Play();
         _backend.Playbacks[0].Raise(PlaybackEndReason.Finished);
         Assert.Equal(AudioTrackPhase.Ended, _engine.Snapshot()!.Phase);
-        _engine.Resume(2, 100);
+        Assert.True(_engine.Resume(2, 100).Wait(TimeSpan.FromSeconds(5)));
         Assert.Equal(2, _backend.Opened.Count);
         Assert.DoesNotContain(_backend.Playbacks[1].Calls, c => c.StartsWith("seek", StringComparison.Ordinal));
         Assert.Equal(AudioTrackPhase.Playing, _engine.Snapshot()!.Phase);
@@ -228,7 +230,7 @@ public class AudioEngineTests : IDisposable
     [Fact]
     public void Nothing_to_resume_is_a_clear_error()
     {
-        Assert.Equal(AudioErrorCodes.NothingPlaying, Assert.Throws<AudioException>(() => _engine.Resume(1, 100)).Code);
+        Assert.Equal(AudioErrorCodes.NothingPlaying, Assert.Throws<AudioException>(() => { _ = _engine.Resume(1, 100); }).Code);
     }
 
     // ───────────── «Silencio» y el orden de llegada ─────────────
@@ -254,6 +256,73 @@ public class AudioEngineTests : IDisposable
         Assert.Equal(AudioTrackPhase.Paused, _engine.Snapshot()!.Phase);
         _engine.Resume(12, 100);
         Assert.Equal(AudioTrackPhase.Playing, _engine.Snapshot()!.Phase);
+    }
+
+    // ───────────── I2: reanudar una pista que hay que REABRIR no retiene el hilo que atiende la orden ─────────────
+
+    private async Task<Task> EndedTrackWithASlowDeviceAsync()
+    {
+        Play();
+        _backend.Playbacks[0].Raise(PlaybackEndReason.Finished);   // terminó: reanudar exige reabrir el dispositivo y el archivo
+        _backend.OpenEntered.Reset();
+        _backend.OpenGate = new ManualResetEventSlim(false);       // un USB recién conectado que tarda en abrir
+        var started = DateTime.UtcNow;
+        var resume = _engine.Resume(2, 100);
+        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(1), "Resume devolvió al instante: el carril en vivo no espera al dispositivo");
+        Assert.True(_backend.OpenEntered.Wait(TimeSpan.FromSeconds(5)));   // la apertura SÍ empezó, en otro hilo
+        Assert.False(resume.IsCompleted);
+        await Task.Yield();
+        return resume;
+    }
+
+    [Fact]
+    public async Task Resuming_a_track_that_needs_reopening_returns_at_once_and_the_slow_device_opens_off_the_calling_thread()
+    {
+        var resume = await EndedTrackWithASlowDeviceAsync();
+        Assert.Equal(AudioTrackPhase.Ended, _engine.Snapshot()!.Phase);   // mientras abre, el estado sigue siendo el de antes (y se puede consultar sin esperar)
+        _backend.OpenGate!.Set();
+        await resume.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(AudioTrackPhase.Playing, _engine.Snapshot()!.Phase);
+    }
+
+    [Fact]
+    public async Task A_silence_pressed_while_the_resume_is_still_opening_wins_the_late_track_never_sounds()
+    {
+        var resume = await EndedTrackWithASlowDeviceAsync();
+        _engine.StopAllNow(3);   // el Silencio llega mientras abre
+        _backend.OpenGate!.Set();
+        await resume.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.NotEqual(AudioTrackPhase.Playing, _engine.Snapshot()!.Phase);
+        WaitFor(() => _backend.Playbacks[1].Disposed);
+        Assert.DoesNotContain(_backend.Playbacks[1].Calls, c => c.StartsWith("play", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_pause_pressed_while_the_resume_is_still_opening_wins_too()
+    {
+        var resume = await EndedTrackWithASlowDeviceAsync();
+        _engine.Pause(3, 100);
+        _backend.OpenGate!.Set();
+        await resume.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.NotEqual(AudioTrackPhase.Playing, _engine.Snapshot()!.Phase);
+        WaitFor(() => _backend.Playbacks[1].Disposed);
+    }
+
+    [Fact]
+    public async Task A_resume_that_fails_to_open_does_not_throw_to_the_caller_it_leaves_the_error_in_the_track_state_and_can_be_retried()
+    {
+        Play();
+        _backend.Playbacks[0].Raise(PlaybackEndReason.Finished);
+        _backend.FailOpen = _ => new InvalidOperationException("boom");
+        var changes = 0; _engine.Changed += () => Interlocked.Increment(ref changes);
+        await _engine.Resume(2, 100).WaitAsync(TimeSpan.FromSeconds(5));   // no lanza
+        var snap = _engine.Snapshot()!;
+        Assert.Equal((AudioTrackPhase.Ended, AudioErrorCodes.PlayFailed), (snap.Phase, snap.ErrorCode));
+        Assert.DoesNotContain("boom", snap.ErrorMessage ?? "", StringComparison.Ordinal);
+        Assert.True(changes > 0, "el panel se entera (Changed)");
+        _backend.FailOpen = null;
+        await _engine.Resume(3, 100).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal((AudioTrackPhase.Playing, (string?)null), (_engine.Snapshot()!.Phase, _engine.Snapshot()!.ErrorCode));
     }
 
     [Fact]

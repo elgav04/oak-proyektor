@@ -157,7 +157,7 @@ internal sealed class AudioService : IAudioService, IDisposable
 
     public void ResumeTrack(long order)
     {
-        try { _engine.Resume(order, Config.TrackFadeInMs); }
+        try { _ = _engine.Resume(order, Config.TrackFadeInMs); }   // reabrir el dispositivo va en el pool: este hilo (el carril EN VIVO) vuelve al instante; un fallo queda en el estado de la pista
         catch (AudioException ex) { Publish(); throw new IpcException(ex.Code, ex.Message, ex); }
     }
 
