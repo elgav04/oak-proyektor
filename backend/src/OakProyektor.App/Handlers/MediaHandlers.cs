@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using OakProyektor.App.Audio;
 using OakProyektor.App.Media;
 using OakProyektor.Core.Media;
 using OakProyektor.Core.Output;
@@ -179,13 +180,29 @@ internal sealed class MediaDeleteFolderHandler(IMediaRepository media, IOutbox o
 }
 
 /// <summary>Lo que el navegador del panel averiguó al cargar la copia (se reproduce o no, duración y dimensiones reales). Un HEVC que no decodifica se dice como tal.</summary>
-internal sealed class MediaReportProbeHandler(IMediaRepository media, IOutbox outbox) : IIpcHandler
+/// <summary>
+/// Guarda el resultado de la verificación de un medio. VIDEO e IMAGEN: lo que informa el reproductor oculto del panel (Chromium es quien los reproduce). AUDIO: el panel NO decide (hallazgo I4): las pistas
+/// suenan con Media Foundation, no con el <c>&lt;audio&gt;</c> de Chromium, así que el veredicto sale de abrir y decodificar el archivo con el MISMO decodificador en el backend (en el pool, con tope de tiempo).
+/// </summary>
+internal sealed class MediaReportProbeHandler(IMediaRepository media, MediaStorage storage, IAudioBackend audio, IOutbox outbox) : IIpcHandler
 {
     public string Kind => IpcKind.Command;
     public string Type => IpcTypes.MediaReportProbe;
     public async Task<object?> HandleAsync(IpcEnvelope request, CancellationToken cancellationToken)
     {
         var r = request.GetPayload<MediaReportProbePayload>();
+        var current = await MediaIpc.RunAsync(() => media.GetAsync(r.MediaId, cancellationToken)).ConfigureAwait(false) ?? throw new IpcException(MediaErrorCodes.NotFound, MediaRules.MessageFor(MediaErrorCodes.NotFound));
+        if (current.Kind == MediaItemKind.Audio)
+        {
+            var path = storage.FilePathFor(current);
+            AudioProbeResult probe;
+            try { probe = await Task.Run(() => File.Exists(path) ? audio.Probe(path) : new AudioProbeResult(false, 0, MediaErrorCodes.MissingFile), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(8), cancellationToken).ConfigureAwait(false); }
+            catch (TimeoutException) { throw new IpcException(MediaErrorCodes.Busy, "No se pudo comprobar el audio a tiempo; se volverá a intentar."); }   // no se marca como no soportado por una lectura lenta
+            if (probe.FailureCode == MediaErrorCodes.MissingFile) throw new IpcException(MediaErrorCodes.MissingFile, MediaRules.MessageFor(MediaErrorCodes.MissingFile));   // «Verificar biblioteca» lo marca como faltante
+            var checkedAudio = await MediaIpc.RunAsync(() => media.ApplyProbeAsync(current.Id, probe.Ok, probe.Ok && probe.DurationMs > 0 ? probe.DurationMs : null, null, null, probe.FailureCode, cancellationToken)).ConfigureAwait(false);
+            MediaIpc.PublishChanged(outbox, request.Id, "updated", checkedAudio.Id);
+            return null;
+        }
         var item = await MediaIpc.RunAsync(() => media.ApplyProbeAsync(r.MediaId, r.Ok, SanitizeLong(r.DurationMs), SanitizeInt(r.Width), SanitizeInt(r.Height), FailureCode(r.ErrorCode), cancellationToken)).ConfigureAwait(false);
         MediaIpc.PublishChanged(outbox, request.Id, "updated", item.Id);
         return null;

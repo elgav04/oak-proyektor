@@ -17,6 +17,26 @@ internal sealed class NAudioBackend : IAudioBackend
 
     public IAudioPlayback Open(string? deviceId, string filePath, bool loop, float gain) => NAudioPlayback.Create(deviceId, filePath, loop, gain);
 
+    private const int MfCodecNotFound = unchecked((int)0xC00D5212);   // MF_E_TOPO_CODEC_NOT_FOUND
+
+    public AudioProbeResult Probe(string filePath)
+    {
+        try
+        {
+            using var reader = new MediaFoundationReader(filePath);
+            // Las pistas solo se reproducen en mono o estéreo (NAudioPlayback.Create): más canales no se podrían abrir.
+            if (reader.WaveFormat.Channels is < 1 or > 2) return new AudioProbeResult(false, 0, Core.Media.MediaErrorCodes.AudioCodecUnsupported);
+            var buffer = new byte[Math.Max(4096, reader.WaveFormat.AverageBytesPerSecond / 4)];   // ≈ 250 ms: demuestra que se DECODIFICA, no solo que el contenedor se lee
+            if (reader.Read(buffer, 0, buffer.Length) <= 0) return new AudioProbeResult(false, 0, Core.Media.MediaErrorCodes.DecodeFailed);
+            return new AudioProbeResult(true, (long)reader.TotalTime.TotalMilliseconds, null);
+        }
+        catch (COMException ex) when (ex.HResult == MfCodecNotFound) { return new AudioProbeResult(false, 0, Core.Media.MediaErrorCodes.AudioCodecUnsupported); }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return new AudioProbeResult(false, 0, Core.Media.MediaErrorCodes.DecodeFailed);
+        }
+    }
+
     /// <summary>WASAPI en modo COMPARTIDO con sincronía por eventos y ≈ 100 ms de latencia (WasapiOut está obsoleto en NAudio 3.x).</summary>
     internal static WasapiPlayer BuildPlayer(MMDevice device) => new WasapiPlayerBuilder().WithDevice(device).WithSharedMode().WithEventSync().WithLatency(100).Build();
 

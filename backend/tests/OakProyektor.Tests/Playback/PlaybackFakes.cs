@@ -75,6 +75,10 @@ internal sealed class FakeAudioBackend : IAudioBackend
     public ManualResetEventSlim OpenEntered { get; } = new(false);
     public Func<string?, Exception?>? FailOpen { get; set; }
     public List<(string? DeviceId, int Hz)> Tones { get; } = [];
+    /// <summary>Lo que «decodifica» Media Foundation en la prueba de un audio (por defecto, todo se abre).</summary>
+    public Func<string, AudioProbeResult> ProbeResult { get; set; } = _ => new AudioProbeResult(true, 61_000, null);
+    public List<string> Probed { get; } = [];
+    public AudioProbeResult Probe(string filePath) { lock (Probed) Probed.Add(filePath); return ProbeResult(filePath); }
 
     public IAudioPlayback Open(string? deviceId, string filePath, bool loop, float gain)
     {

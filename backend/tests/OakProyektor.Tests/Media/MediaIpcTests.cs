@@ -24,6 +24,7 @@ public sealed class MediaIpcTests : IAsyncLifetime
     private readonly Outbox _outbox = new(NullLogger<Outbox>.Instance);
     private readonly FakeOutputController _output = new();
     private readonly FakeMediaFileSystem _fs = new();
+    private readonly OakProyektor.Tests.Playback.FakeAudioBackend _audio = new();
     private readonly ListLogger<IpcDispatcher> _dispatcherLog = new();
     private MediaRepository _repo = null!;
     private MediaStorage _storage = null!;
@@ -41,7 +42,7 @@ public sealed class MediaIpcTests : IAsyncLifetime
             new MediaListHandler(_repo, _storage, new FakeSpace(free: 123456)), new MediaGetHandler(_repo, _storage), new MediaImportHandler(importer), new MediaCancelImportHandler(importer),
             new MediaRenameHandler(_repo, _outbox), new MediaMoveHandler(_repo, _outbox), new MediaDeleteHandler(_repo, _storage, _output, _outbox, NullLogger<MediaDeleteHandler>.Instance),
             new MediaCreateFolderHandler(_repo, _outbox), new MediaRenameFolderHandler(_repo, _outbox), new MediaDeleteFolderHandler(_repo, _outbox),
-            new MediaReportProbeHandler(_repo, _outbox), new MediaSetThumbnailHandler(_repo, _storage, _outbox), new MediaVerifyLibraryHandler(maintenance, _outbox),
+            new MediaReportProbeHandler(_repo, _storage, _audio, _outbox), new MediaSetThumbnailHandler(_repo, _storage, _outbox), new MediaVerifyLibraryHandler(maintenance, _outbox),
             new MediaSetBackgroundHandler(_repo, _storage, _fs, _output),
         ];
         _dispatcher = new IpcDispatcher(handlers, _dispatcherLog);
@@ -156,6 +157,48 @@ public sealed class MediaIpcTests : IAsyncLifetime
         Assert.Equal(MediaErrorCodes.NotFound, await CommandErrorAsync(IpcTypes.MediaReportProbe, new MediaReportProbePayload(999, true, 1, 1, 1, null)));
     }
 
+    // ───────── I4: el audio se verifica con el decodificador que lo reproduce (Media Foundation), no con el <audio> de Chromium ─────────
+
+    [Fact]
+    public async Task An_audio_is_verified_by_the_backend_decoder_whatever_the_browser_said()
+    {
+        var song = await SeedAsync("pista buena", MediaItemKind.Audio, ".mp3");
+        _audio.ProbeResult = _ => new OakProyektor.App.Audio.AudioProbeResult(true, 183_500, null);
+        // Chromium dice «no soportado»: no decide. El decodificador del backend (el que suena de verdad) la abre.
+        Assert.Null(await CommandErrorAsync(IpcTypes.MediaReportProbe, new MediaReportProbePayload(song.Id, false, null, null, null, "audioUnsupported")));
+        var g = (await _repo.GetAsync(song.Id, default))!;
+        Assert.Equal((MediaStatus.Ok, 183_500L), (g.Status, g.DurationMs));
+        Assert.Equal(_storage.FilePathFor(song), Assert.Single(_audio.Probed));   // se probó la COPIA local
+    }
+
+    [Fact]
+    public async Task An_audio_the_browser_accepts_but_the_backend_decoder_cannot_open_is_marked_unsupported_with_its_code()
+    {
+        var broken = await SeedAsync("pista rara", MediaItemKind.Audio, ".wav");
+        _audio.ProbeResult = _ => new OakProyektor.App.Audio.AudioProbeResult(false, 0, MediaErrorCodes.AudioCodecUnsupported);
+        Assert.Null(await CommandErrorAsync(IpcTypes.MediaReportProbe, new MediaReportProbePayload(broken.Id, true, 5_000, null, null, null)));   // Chromium dijo «OK»
+        var g = (await _repo.GetAsync(broken.Id, default))!;
+        Assert.Equal((MediaStatus.Unsupported, MediaErrorCodes.AudioCodecUnsupported), (g.Status, g.StatusCode));
+
+        var damaged = await SeedAsync("pista rota", MediaItemKind.Audio, ".mp3");
+        _audio.ProbeResult = _ => new OakProyektor.App.Audio.AudioProbeResult(false, 0, MediaErrorCodes.DecodeFailed);
+        Assert.Null(await CommandErrorAsync(IpcTypes.MediaReportProbe, new MediaReportProbePayload(damaged.Id, true, 5_000, null, null, null)));
+        Assert.Equal(MediaErrorCodes.DecodeFailed, (await _repo.GetAsync(damaged.Id, default))!.StatusCode);
+    }
+
+    [Fact]
+    public async Task An_audio_whose_file_is_gone_is_not_marked_unsupported_and_a_video_still_trusts_the_panel()
+    {
+        var gone = await SeedAsync("pista perdida", MediaItemKind.Audio, ".mp3", createFile: false);
+        Assert.Equal(MediaErrorCodes.MissingFile, await CommandErrorAsync(IpcTypes.MediaReportProbe, new MediaReportProbePayload(gone.Id, true, 1_000, null, null, null)));
+        Assert.Equal(MediaStatus.Pending, (await _repo.GetAsync(gone.Id, default))!.Status);   // «Verificar biblioteca» es quien lo marca faltante
+        Assert.Empty(_audio.Probed);
+
+        var video = await SeedAsync("un video");
+        Assert.Null(await CommandErrorAsync(IpcTypes.MediaReportProbe, new MediaReportProbePayload(video.Id, true, 9_000, 1280, 720, null)));
+        Assert.Empty(_audio.Probed);   // los videos y las imágenes no pasan por el decodificador de audio
+        Assert.Equal(MediaStatus.Ok, (await _repo.GetAsync(video.Id, default))!.Status);
+    }
     // ───────────────────────────── servir un fondo ─────────────────────────────
 
     [Fact]

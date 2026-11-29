@@ -91,7 +91,7 @@ public class HandlerTests
             new MediaRenameHandler(media, new Outbox(NullLogger<Outbox>.Instance)), new MediaMoveHandler(media, new Outbox(NullLogger<Outbox>.Instance)),
             new MediaDeleteHandler(media, mediaStorage, output, new Outbox(NullLogger<Outbox>.Instance), NullLogger<MediaDeleteHandler>.Instance),
             new MediaCreateFolderHandler(media, new Outbox(NullLogger<Outbox>.Instance)), new MediaRenameFolderHandler(media, new Outbox(NullLogger<Outbox>.Instance)), new MediaDeleteFolderHandler(media, new Outbox(NullLogger<Outbox>.Instance)),
-            new MediaReportProbeHandler(media, new Outbox(NullLogger<Outbox>.Instance)), new MediaSetThumbnailHandler(media, mediaStorage, new Outbox(NullLogger<Outbox>.Instance)),
+            new MediaReportProbeHandler(media, mediaStorage, new OakProyektor.Tests.Playback.FakeAudioBackend(), new Outbox(NullLogger<Outbox>.Instance)), new MediaSetThumbnailHandler(media, mediaStorage, new Outbox(NullLogger<Outbox>.Instance)),
             new MediaVerifyLibraryHandler(new MediaLibraryMaintenance(media, mediaStorage, NullLogger<MediaLibraryMaintenance>.Instance), new Outbox(NullLogger<Outbox>.Instance)),
             new MediaSetBackgroundHandler(media, mediaStorage, new PhysicalMediaFileSystem(), output),
             // Reproducción y audio (v18): un servicio de audio de mentira y un enumerador simulado.

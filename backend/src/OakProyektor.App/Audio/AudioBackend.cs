@@ -37,9 +37,18 @@ internal interface IAudioPlayback : IDisposable
     event Action<PlaybackEndReason, string?>? Ended;
 }
 
+/// <param name="FailureCode">Un código <c>media.*</c> de <c>MediaErrorCodes</c> (nunca nombres ni rutas); nulo si <paramref name="Ok"/>.</param>
+internal sealed record AudioProbeResult(bool Ok, long DurationMs, string? FailureCode);
+
 /// <summary>Costura con la biblioteca de audio (NAudio): permite probar todo el motor con un respaldo falso.</summary>
 internal interface IAudioBackend
 {
+    /// <summary>
+    /// Comprueba con el MISMO decodificador que reproduce las pistas (Media Foundation) que el archivo se abre y entrega audio. Es lo que decide si un audio queda «OK»: el <c>&lt;audio&gt;</c> de Chromium
+    /// decodifica distinto (un archivo que abre uno puede no abrir el otro). Bloquea (lee el disco): llamar desde el pool, nunca desde un carril ni el hilo de la interfaz. Nunca lanza.
+    /// </summary>
+    AudioProbeResult Probe(string filePath);
+
     /// <summary>Abre <paramref name="filePath"/> en el dispositivo <paramref name="deviceId"/> (nulo = el predeterminado de Windows). <c>AudioException</c> si no se puede.</summary>
     IAudioPlayback Open(string? deviceId, string filePath, bool loop, float gain);
 
