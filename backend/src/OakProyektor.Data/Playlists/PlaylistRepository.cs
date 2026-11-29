@@ -27,7 +27,7 @@ public sealed class PlaylistRepository(
     private readonly PlaylistRepositoryOptions _options = options ?? new PlaylistRepositoryOptions();
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
-    private const string ItemColumns = "pi.Id, pi.SequenceIndex, pi.ItemType, COALESCE(s.Title, pi.Title), pi.IsMissing, pi.SongId, pi.PresentationId, pi.BookNumber, pi.Chapter, pi.VerseStart, pi.VerseEnd, pi.BibleAbbreviation, pi.Note, pi.ClearOnActivate, pi.PlaylistId, pi.Title";
+    private const string ItemColumns = "pi.Id, pi.SequenceIndex, pi.ItemType, COALESCE(s.Title, m.Name, pi.Title), pi.IsMissing, pi.SongId, pi.PresentationId, pi.BookNumber, pi.Chapter, pi.VerseStart, pi.VerseEnd, pi.BibleAbbreviation, pi.Note, pi.ClearOnActivate, pi.PlaylistId, pi.Title, pi.MediaId, pi.MediaStartMode, pi.MediaOnEnd, pi.MediaLoop, m.Kind, m.Status, m.DurationMs";
 
     // ───────────────────────────── lectura ─────────────────────────────
 
@@ -52,7 +52,8 @@ public sealed class PlaylistRepository(
         await using var connection = await connections.OpenWhenReadyAsync(readiness, cancellationToken).ConfigureAwait(false);
         var rows = await ReadItemsAsync(connection, null, playlistId, cancellationToken).ConfigureAwait(false);
         return [.. rows.Select(r => new PlaylistItem(r.Id, r.PlaylistId, r.SequenceIndex, r.ItemType, r.StoredTitle, r.SongId, r.PresentationId,
-            r.BookNumber, r.Chapter, r.VerseStart, r.VerseEnd, r.BibleAbbreviation, r.IsMissing, r.Note, r.ClearOnActivate))];
+            r.BookNumber, r.Chapter, r.VerseStart, r.VerseEnd, r.BibleAbbreviation, r.IsMissing, r.Note, r.ClearOnActivate,
+            r.MediaId, r.MediaStartMode, r.MediaOnEnd, r.MediaLoop))];
     }
 
     public async Task<PlaylistListResult> ListAsync(CancellationToken cancellationToken)
@@ -98,8 +99,13 @@ public sealed class PlaylistRepository(
             resolutions.TryGetValue(r.Id, out var resolution);
             var resolutionName = r.ItemType == PlaylistItemTypes.Passage && resolution is not null ? PlaylistResolutions.Of(resolution.Status) : null;
             var offered = resolution?.Offered is { IsResolved: true } o ? o.PreferredBibleAbbreviation : null;
-            items.Add(new PlaylistItemDetail(r.Id, i, TypeName(r.ItemType), r.Title, r.IsMissing, r.SongId, r.BookNumber, r.Chapter, r.VerseStart, r.VerseEnd, r.BibleAbbreviation,
-                r.Note, r.ClearOnActivate, resolutionName, offered, PlaylistNavigation.IsProjectable(r.ItemType, r.IsMissing, resolutionName)));
+            // Un medio cuyo archivo desapareció o que no se puede reproducir también se marca «falta» (con su motivo): el elemento no se pierde ni rompe la lista, solo se salta.
+            var mediaProblem = r.ItemType == PlaylistItemTypes.Media && r.MediaId is not null ? PlaylistMediaOptions.ProblemOf(r.MediaStatus) : null;
+            var missing = r.IsMissing || mediaProblem is not null;
+            var isMedia = r.ItemType == PlaylistItemTypes.Media;
+            items.Add(new PlaylistItemDetail(r.Id, i, TypeName(r.ItemType), r.Title, missing, r.SongId, r.BookNumber, r.Chapter, r.VerseStart, r.VerseEnd, r.BibleAbbreviation,
+                r.Note, r.ClearOnActivate, resolutionName, offered, PlaylistNavigation.IsProjectable(r.ItemType, missing, resolutionName, mediaProblem),
+                r.MediaId, isMedia ? r.MediaKind?.ToLowerInvariant() : null, r.MediaStartMode, r.MediaOnEnd, r.MediaLoop, mediaProblem, isMedia ? r.MediaDurationMs : null));
         }
         return new PlaylistDetail(head.Id, head.Name, head.ServiceDate, head.Notes, (int)head.Revision, ParseDate(head.CreatedAt), ParseDate(head.UpdatedAt),
             items.Count(i => i.IsMissing), items);
@@ -158,13 +164,25 @@ public sealed class PlaylistRepository(
                     ?? throw new PlaylistException(PlaylistErrorCodes.InvalidRequest, "La canción que se quiere añadir no existe.");
             }
 
+            string? startMode = prepared.StartMode, onEnd = prepared.OnEnd;
+            if (prepared.ItemType == PlaylistItemTypes.Media)
+            {
+                // El título instantánea sale del medio; una imagen no se reproduce, y un medio que no existe no crea un elemento que nace «faltante».
+                var media = await c.QuerySingleOrDefaultAsync<MediaRow>(Write("SELECT Kind, Name FROM MediaItems WHERE Id = @MediaId", new { prepared.MediaId }, tx, cancellationToken)).ConfigureAwait(false)
+                    ?? throw new PlaylistException(PlaylistErrorCodes.InvalidRequest, "El medio que se quiere añadir no existe en la biblioteca.");
+                if (media.Kind == "IMAGE") throw new PlaylistException(PlaylistErrorCodes.InvalidRequest, "Una imagen no se reproduce desde la lista: solo videos y audios.");
+                title = media.Name;
+                startMode ??= PlaylistMediaOptions.DefaultStartMode(media.Kind == "VIDEO");
+                onEnd ??= PlaylistMediaOptions.Back;
+            }
+
             var itemId = await c.ExecuteScalarAsync<long>(Write(
                 """
-                INSERT INTO PlaylistItems (PlaylistId, SequenceIndex, ItemType, Title, SongId, BookNumber, Chapter, VerseStart, VerseEnd, BibleAbbreviation, Note, ClearOnActivate)
-                VALUES (@playlistId, @seq, @ItemType, @title, @SongId, @BookNumber, @Chapter, @VerseStart, @VerseEnd, @BibleAbbreviation, @Note, @ClearOnActivate);
+                INSERT INTO PlaylistItems (PlaylistId, SequenceIndex, ItemType, Title, SongId, BookNumber, Chapter, VerseStart, VerseEnd, BibleAbbreviation, Note, ClearOnActivate, MediaId, MediaStartMode, MediaOnEnd, MediaLoop)
+                VALUES (@playlistId, @seq, @ItemType, @title, @SongId, @BookNumber, @Chapter, @VerseStart, @VerseEnd, @BibleAbbreviation, @Note, @ClearOnActivate, @MediaId, @startMode, @onEnd, @MediaLoop);
                 SELECT last_insert_rowid();
                 """,
-                new { playlistId, seq = ids.Count, prepared.ItemType, title, prepared.SongId, prepared.BookNumber, prepared.Chapter, prepared.VerseStart, prepared.VerseEnd, prepared.BibleAbbreviation, prepared.Note, ClearOnActivate = prepared.ClearOnActivate ? 1 : 0 },
+                new { playlistId, seq = ids.Count, prepared.ItemType, title, prepared.SongId, prepared.BookNumber, prepared.Chapter, prepared.VerseStart, prepared.VerseEnd, prepared.BibleAbbreviation, prepared.Note, ClearOnActivate = prepared.ClearOnActivate ? 1 : 0, prepared.MediaId, startMode, onEnd, MediaLoop = prepared.MediaLoop ? 1 : 0 },
                 tx, cancellationToken)).ConfigureAwait(false);
 
             var total = ids.Count + 1;
@@ -214,21 +232,35 @@ public sealed class PlaylistRepository(
         {
             var revision = await LockAndCheckAsync(c, tx, playlistId, expectedRevision, cancellationToken).ConfigureAwait(false);
             var row = await c.QuerySingleOrDefaultAsync<EditableRow>(Write(
-                "SELECT ItemType, Title, Note, ClearOnActivate, BibleAbbreviation FROM PlaylistItems WHERE Id = @itemId AND PlaylistId = @playlistId",
+                "SELECT ItemType, Title, Note, ClearOnActivate, BibleAbbreviation, MediaStartMode, MediaOnEnd, MediaLoop FROM PlaylistItems WHERE Id = @itemId AND PlaylistId = @playlistId",
                 new { itemId, playlistId }, tx, cancellationToken)).ConfigureAwait(false) ?? throw ItemNotFound();
 
             // Primero se valida (un campo que no corresponde al tipo es un error aunque no cambie nada); después se compara con lo guardado, ya normalizado.
             var changes = new List<(string Column, object? Value)>();
             switch (row.ItemType)
             {
+                case PlaylistItemTypes.Media:
+                    if (update.Title is not null || update.Note is not null || update.ClearOnActivate is not null || update.BibleAbbreviation is not null) throw Invalid("Un medio solo permite cambiar cómo arranca, qué hace al terminar y si se repite.");
+                    if (update.StartMode is not null)
+                    {
+                        if (!PlaylistMediaOptions.IsStartMode(update.StartMode)) throw Invalid("«Al activarlo» debe ser PLAY (arranca solo) o READY (queda listo en pausa).");
+                        if (update.StartMode != row.MediaStartMode) changes.Add(("MediaStartMode", update.StartMode));
+                    }
+                    if (update.OnEnd is not null)
+                    {
+                        if (!PlaylistMediaOptions.IsOnEnd(update.OnEnd)) throw Invalid("«Al terminar» debe ser BACK (volver), STAY (quedarse) o NEXT (seguir).");
+                        if (update.OnEnd != row.MediaOnEnd) changes.Add(("MediaOnEnd", update.OnEnd));
+                    }
+                    if (update.Loop is { } loop && loop != (row.MediaLoop != 0)) changes.Add(("MediaLoop", loop ? 1 : 0));
+                    break;
                 case PlaylistItemTypes.Note:
-                    if (update.BibleAbbreviation is not null) throw Invalid("Una nota no tiene Biblia.");
+                    if (update.BibleAbbreviation is not null || update.StartMode is not null || update.OnEnd is not null || update.Loop is not null) throw Invalid("Una nota no tiene Biblia ni opciones de medio.");
                     if (update.Title is not null && PlaylistRules.NormalizeItemTitle(update.Title) is var title && title != row.Title) changes.Add(("Title", title));
                     if (update.Note is not null && PlaylistRules.NormalizeItemNote(update.Note) is var note && note != row.Note) changes.Add(("Note", note));
                     if (update.ClearOnActivate is { } clear && clear != (row.ClearOnActivate != 0)) changes.Add(("ClearOnActivate", clear ? 1 : 0));
                     break;
                 case PlaylistItemTypes.Passage:
-                    if (update.Title is not null || update.Note is not null || update.ClearOnActivate is not null) throw Invalid("Un pasaje solo permite cambiar su Biblia preferida.");
+                    if (update.Title is not null || update.Note is not null || update.ClearOnActivate is not null || update.StartMode is not null || update.OnEnd is not null || update.Loop is not null) throw Invalid("Un pasaje solo permite cambiar su Biblia preferida.");
                     if (update.BibleAbbreviation is not null && NormalizeBible(update.BibleAbbreviation) is var bible && bible != row.BibleAbbreviation) changes.Add(("BibleAbbreviation", bible));
                     break;
                 default:
@@ -263,10 +295,10 @@ public sealed class PlaylistRepository(
             // Los faltantes no se copian: el trigger no deja crear una canción sin su registro. La instantánea del título de una canción se refresca con el título actual.
             var copied = await c.ExecuteAsync(Write(
                 """
-                INSERT INTO PlaylistItems (PlaylistId, SequenceIndex, ItemType, Title, SongId, PresentationId, BookNumber, Chapter, VerseStart, VerseEnd, BibleAbbreviation, Note, ClearOnActivate)
-                SELECT @newId, ROW_NUMBER() OVER (ORDER BY pi.SequenceIndex, pi.Id) - 1, pi.ItemType, COALESCE(s.Title, pi.Title), pi.SongId, pi.PresentationId,
-                       pi.BookNumber, pi.Chapter, pi.VerseStart, pi.VerseEnd, pi.BibleAbbreviation, pi.Note, pi.ClearOnActivate
-                FROM PlaylistItems pi LEFT JOIN Songs s ON s.Id = pi.SongId
+                INSERT INTO PlaylistItems (PlaylistId, SequenceIndex, ItemType, Title, SongId, PresentationId, BookNumber, Chapter, VerseStart, VerseEnd, BibleAbbreviation, Note, ClearOnActivate, MediaId, MediaStartMode, MediaOnEnd, MediaLoop)
+                SELECT @newId, ROW_NUMBER() OVER (ORDER BY pi.SequenceIndex, pi.Id) - 1, pi.ItemType, COALESCE(s.Title, m.Name, pi.Title), pi.SongId, pi.PresentationId,
+                       pi.BookNumber, pi.Chapter, pi.VerseStart, pi.VerseEnd, pi.BibleAbbreviation, pi.Note, pi.ClearOnActivate, pi.MediaId, pi.MediaStartMode, pi.MediaOnEnd, pi.MediaLoop
+                FROM PlaylistItems pi LEFT JOIN Songs s ON s.Id = pi.SongId LEFT JOIN MediaItems m ON m.Id = pi.MediaId
                 WHERE pi.PlaylistId = @id AND pi.IsMissing = 0
                 ORDER BY pi.SequenceIndex, pi.Id
                 """, new { newId, id }, tx, cancellationToken)).ConfigureAwait(false);
@@ -337,7 +369,7 @@ public sealed class PlaylistRepository(
         var rows = new List<ItemRow>();
         await using var command = c.CreateCommand();
         command.Transaction = tx;
-        command.CommandText = $"SELECT {ItemColumns} FROM PlaylistItems pi LEFT JOIN Songs s ON s.Id = pi.SongId WHERE pi.PlaylistId = @playlistId ORDER BY pi.SequenceIndex, pi.Id";
+        command.CommandText = $"SELECT {ItemColumns} FROM PlaylistItems pi LEFT JOIN Songs s ON s.Id = pi.SongId LEFT JOIN MediaItems m ON m.Id = pi.MediaId WHERE pi.PlaylistId = @playlistId ORDER BY pi.SequenceIndex, pi.Id";
         command.Parameters.AddWithValue("@playlistId", playlistId);
         await using var r = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await r.ReadAsync(ct).ConfigureAwait(false))
@@ -345,18 +377,31 @@ public sealed class PlaylistRepository(
                 r.GetInt64(0), r.GetInt64(14), (int)r.GetInt64(1), r.GetString(2), r.GetString(3), r.GetString(15), r.GetInt64(4) != 0,
                 r.IsDBNull(5) ? null : r.GetInt64(5), r.IsDBNull(6) ? null : r.GetInt64(6),
                 r.IsDBNull(7) ? null : (int)r.GetInt64(7), r.IsDBNull(8) ? null : (int)r.GetInt64(8), r.IsDBNull(9) ? null : (int)r.GetInt64(9), r.IsDBNull(10) ? null : (int)r.GetInt64(10),
-                r.IsDBNull(11) ? null : r.GetString(11), r.IsDBNull(12) ? null : r.GetString(12), r.GetInt64(13) != 0));
+                r.IsDBNull(11) ? null : r.GetString(11), r.IsDBNull(12) ? null : r.GetString(12), r.GetInt64(13) != 0,
+                r.IsDBNull(16) ? null : r.GetInt64(16), r.IsDBNull(17) ? null : r.GetString(17), r.IsDBNull(18) ? null : r.GetString(18), !r.IsDBNull(19) && r.GetInt64(19) != 0,
+                r.IsDBNull(20) ? null : r.GetString(20), r.IsDBNull(21) ? null : r.GetString(21), r.IsDBNull(22) ? null : r.GetInt64(22)));
         return rows;
     }
 
     // ───────────────────────────── validación de un elemento ─────────────────────────────
 
-    private sealed record Prepared(string ItemType, long? SongId, int? BookNumber, int? Chapter, int? VerseStart, int? VerseEnd, string? BibleAbbreviation, string Title, string? Note, bool ClearOnActivate);
+    private sealed record Prepared(string ItemType, long? SongId, int? BookNumber, int? Chapter, int? VerseStart, int? VerseEnd, string? BibleAbbreviation, string Title, string? Note, bool ClearOnActivate,
+        long? MediaId = null, string? StartMode = null, string? OnEnd = null, bool MediaLoop = false);
 
     private static Prepared PrepareItem(PlaylistItemInput item)
     {
+        if (item.ItemType != PlaylistItemTypes.Media && (item.MediaId is not null || item.StartMode is not null || item.OnEnd is not null || item.Loop))
+            throw Invalid("Solo un elemento de medio lleva opciones de reproducción.");
         switch (item.ItemType)
         {
+            case PlaylistItemTypes.Media:
+                if (item.MediaId is not { } mediaId || mediaId < 1) throw Invalid("Falta el medio que se quiere añadir.");
+                if (item.SongId is not null || item.BookNumber is not null || item.Chapter is not null || item.VerseStart is not null || item.VerseEnd is not null || item.BibleAbbreviation is not null || item.Note is not null || item.ClearOnActivate)
+                    throw Invalid("Un medio no lleva canción, referencia bíblica ni nota.");
+                if (item.StartMode is not null && !PlaylistMediaOptions.IsStartMode(item.StartMode)) throw Invalid("«Al activarlo» debe ser PLAY (arranca solo) o READY (queda listo en pausa).");
+                if (item.OnEnd is not null && !PlaylistMediaOptions.IsOnEnd(item.OnEnd)) throw Invalid("«Al terminar» debe ser BACK (volver), STAY (quedarse) o NEXT (seguir).");
+                return new Prepared(PlaylistItemTypes.Media, null, null, null, null, null, null, "", null, false, mediaId, item.StartMode, item.OnEnd, item.Loop);
+
             case PlaylistItemTypes.Song:
                 if (item.SongId is not { } songId || songId < 1) throw Invalid("Falta la canción que se quiere añadir.");
                 if (item.BookNumber is not null || item.Chapter is not null || item.VerseStart is not null || item.VerseEnd is not null || item.BibleAbbreviation is not null || item.Note is not null || item.ClearOnActivate)
@@ -379,7 +424,7 @@ public sealed class PlaylistRepository(
                 return new Prepared(PlaylistItemTypes.Note, null, null, null, null, null, null, PlaylistRules.NormalizeItemTitle(item.Title), PlaylistRules.NormalizeItemNote(item.Note), item.ClearOnActivate);
 
             default:
-                throw Invalid("El tipo de elemento debe ser canción, pasaje o nota.");
+                throw Invalid("El tipo de elemento debe ser canción, pasaje, nota o medio.");
         }
     }
 
@@ -408,13 +453,16 @@ public sealed class PlaylistRepository(
     /// <summary>El nombre del tipo en el protocolo (minúsculas): <c>song</c>, <c>passage</c>, <c>note</c> (<c>presentation</c> no se ofrece todavía).</summary>
     internal static string TypeName(string dbType) => dbType.ToLowerInvariant();
 
+    private sealed record MediaRow(string Kind, string Name);
+
     private sealed record SimpleRow(long Id, string Name, string? ServiceDate);
 
-    private sealed record EditableRow(string ItemType, string Title, string? Note, long ClearOnActivate, string? BibleAbbreviation);
+    private sealed record EditableRow(string ItemType, string Title, string? Note, long ClearOnActivate, string? BibleAbbreviation, string? MediaStartMode, string? MediaOnEnd, long MediaLoop);
 
     private sealed record HeadRow(long Id, string Name, string? ServiceDate, string Notes, long Revision, string? CreatedAt, string? UpdatedAt);
 
     private sealed record ItemRow(
         long Id, long PlaylistId, int SequenceIndex, string ItemType, string Title, string StoredTitle, bool IsMissing, long? SongId, long? PresentationId,
-        int? BookNumber, int? Chapter, int? VerseStart, int? VerseEnd, string? BibleAbbreviation, string? Note, bool ClearOnActivate);
+        int? BookNumber, int? Chapter, int? VerseStart, int? VerseEnd, string? BibleAbbreviation, string? Note, bool ClearOnActivate,
+        long? MediaId, string? MediaStartMode, string? MediaOnEnd, bool MediaLoop, string? MediaKind, string? MediaStatus, long? MediaDurationMs);
 }

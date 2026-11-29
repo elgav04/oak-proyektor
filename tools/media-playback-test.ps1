@@ -311,6 +311,40 @@ try {
     while ([DateTime]::UtcNow -lt $end -and -not $fgNull) { Start-Sleep -Milliseconds 400; $fgNull = ($null -eq (Ask $cws "output.getState").state.foreground) }
     Check $fgNull "al terminar con «volver» el video sale del estado y se descubre lo de debajo"
 
+    # ───────── 3b. Ajuste «pausar el fondo mientras el video en primer plano lo cubra» (apagado por defecto, v19) ─────────
+    Write-Host "Pausar el fondo mientras el video lo cubre (ajuste)"
+    $st = (Ask $cws "audio.getState").settings
+    Check (-not $st.pauseBackgroundUnderVideo) "el ajuste viene APAGADO por defecto"
+    $bgDur = [double](Eval $ows 'document.querySelector("[data-layer=background] video").duration')
+    $on = $st | Select-Object *; $on.pauseBackgroundUnderVideo = $true
+    Send-Command $cws "audio.setSettings" $on
+    Start-Sleep -Milliseconds 500
+    Send-Command $cws "media.play" @{ mediaId = $video.id; startPlaying = $true; volumePct = 100; muted = $true; loop = $true; fadeInMs = 200; fadeOutMs = 200; backdrop = "black"; onEnd = "stay" }
+    Start-Sleep -Milliseconds 2000
+    $s1 = Eval $ows '(() => { const b = document.querySelector("[data-layer=background] video"); return JSON.stringify({ same: b === window.__bgNode, paused: b.paused, t: b.currentTime }); })()' | ConvertFrom-Json
+    Start-Sleep -Milliseconds 1500
+    $s2 = Eval $ows '(() => { const b = document.querySelector("[data-layer=background] video"); return JSON.stringify({ same: b === window.__bgNode, paused: b.paused, t: b.currentTime }); })()' | ConvertFrom-Json
+    Check ($s1.same -and $s1.paused -and $s2.paused) "con el ajuste activo el fondo se PAUSA mientras el video lo cubre (mismo nodo)"
+    Check ([Math]::Abs($s2.t - $s1.t) -lt 0.05) "y queda quieto en su sitio ($([math]::Round($s1.t, 2)) s)"
+    $pf = Eval $ows '(async () => { const f = document.querySelector("[data-layer=foreground] video"); let n = 0; (function a() { n++; f.requestVideoFrameCallback(a); })(); await new Promise((r) => setTimeout(r, 2000)); return n; })()' 6000
+    $result.foregroundFramesIn2sWhenBackgroundSuspended = $pf
+    Check ($pf -ge 40) "con el fondo en pausa el video en primer plano presenta fotogramas a su ritmo ($pf en 2 s; con los dos videos corriendo eran $($frames.fg))"
+    Send-Command $cws "media.play" @{ mediaId = $video.id; startPlaying = $true; volumePct = 100; muted = $true; loop = $true; fadeInMs = 0; fadeOutMs = 0; backdrop = "background"; onEnd = "stay" }
+    Start-Sleep -Milliseconds 2200
+    Check (-not [bool](Eval $ows 'document.querySelector("[data-layer=background] video").paused')) "con «mostrar el fondo detras» el video NO lo cubre del todo: el fondo sigue corriendo aunque el ajuste este activo"
+    Send-Command $cws "media.play" @{ mediaId = $video.id; startPlaying = $true; volumePct = 100; muted = $true; loop = $true; fadeInMs = 0; fadeOutMs = 0; backdrop = "black"; onEnd = "stay" }
+    Start-Sleep -Milliseconds 1500
+    $s3 = [double](Eval $ows 'document.querySelector("[data-layer=background] video").currentTime')
+    Check ([bool](Eval $ows 'document.querySelector("[data-layer=background] video").paused')) "otra vez cubierto: el fondo se pausa"
+    Send-Command $cws "media.stop" @{ target = "foreground" }
+    Start-Sleep -Milliseconds 700
+    $s4 = Eval $ows '(() => { const b = document.querySelector("[data-layer=background] video"); return JSON.stringify({ same: b === window.__bgNode, paused: b.paused, t: b.currentTime, fg: document.querySelectorAll("[data-layer=foreground] video").length }); })()' | ConvertFrom-Json
+    Check ($s4.fg -eq 0 -and -not $s4.paused -and $s4.same) "al detener el video el fondo se REANUDA (mismo nodo)"
+    $moved = (($s4.t - $s3) % $bgDur + $bgDur) % $bgDur
+    Check ($moved -lt 2.0) "y continua desde donde iba, sin reiniciarse (avanzo $([math]::Round($moved, 2)) s desde $([math]::Round($s3, 2)) s)"
+    Send-Command $cws "audio.setSettings" $st   # ajuste otra vez apagado
+    Start-Sleep -Milliseconds 400
+
     # ───────── 4. Pistas de audio ─────────
     Write-Host "Pistas de audio (motor de C#, NAudio)"
     $a0 = Ask $cws "audio.getState"

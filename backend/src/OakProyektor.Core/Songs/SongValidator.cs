@@ -78,7 +78,7 @@ public static class SongValidator
         return problems;
     }
 
-    public static readonly IReadOnlyList<string> BackgroundKinds = ["image", "video", "color"];
+    public static readonly IReadOnlyList<string> BackgroundKinds = ["image", "video", "color", "media"];
 
     /// <summary>
     /// Motivo si el fondo propio de la canción no sirve; null si sirve (o si no hay fondo). Aquí solo se comprueba la FORMA: que el archivo exista, no esté en una red, etc. lo
@@ -87,7 +87,9 @@ public static class SongValidator
     public static string? ValidateBackground(SongBackground? background)
     {
         if (background is null) return null;
-        if (!BackgroundKinds.Contains(background.Kind)) return "El tipo de fondo debe ser imagen, video o color.";
+        if (!BackgroundKinds.Contains(background.Kind)) return "El tipo de fondo debe ser imagen, video, color o un medio de la biblioteca.";
+        if (background.Kind == "media") return background.MediaId is >= 1 && background.Path is null ? null : "Falta el medio de la biblioteca que se usa de fondo.";
+        if (background.MediaId is not null) return "Solo un fondo de la biblioteca lleva identificador de medio.";
         if (background.Kind == "color")
             return Output.ContentValidator.IsColor(background.Color) ? null : "El color de fondo no es válido (usa #RRGGBB).";
         if (string.IsNullOrWhiteSpace(background.Path)) return "Falta la ruta del archivo de fondo.";

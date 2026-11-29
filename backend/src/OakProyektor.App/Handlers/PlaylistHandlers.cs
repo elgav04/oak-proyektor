@@ -32,12 +32,14 @@ internal static class PlaylistIpc
         "song" => PlaylistItemTypes.Song,
         "passage" => PlaylistItemTypes.Passage,
         "note" => PlaylistItemTypes.Note,
-        _ => throw new IpcException(PlaylistErrorCodes.InvalidRequest, "El tipo de elemento debe ser «song», «passage» o «note»."),
+        "media" => PlaylistItemTypes.Media,
+        _ => throw new IpcException(PlaylistErrorCodes.InvalidRequest, "El tipo de elemento debe ser «song», «passage», «note» o «media»."),
     };
 
     public static PlaylistItemDto Map(PlaylistItemDetail i) =>
         new(i.Id, i.Position, i.ItemType, i.Title, i.IsMissing, i.SongId, i.BookNumber, i.Chapter, i.VerseStart, i.VerseEnd, i.BibleAbbreviation,
-            i.Note, i.ClearOnActivate, i.Resolution, i.OfferedBible, i.Projectable);
+            i.Note, i.ClearOnActivate, i.Resolution, i.OfferedBible, i.Projectable,
+            i.MediaId, i.MediaKind, i.StartMode, i.OnEnd, i.Loop, i.MediaProblem, i.DurationMs);
 
     public static void PublishChanged(IOutbox outbox, string commandId, long playlistId, int revision, string kind, long? itemId = null, long? sourceId = null, int copied = 0, int skipped = 0) =>
         outbox.Publish(IpcEnvelope.Create(IpcKind.Event, IpcTypes.PlaylistChanged, new PlaylistChangedPayload(commandId, playlistId, revision, kind, itemId, sourceId, copied, skipped)), Targets.Control);
@@ -126,7 +128,7 @@ internal sealed class PlaylistAddItemHandler(IPlaylistRepository playlists, IOut
     {
         var r = request.GetPayload<PlaylistAddItemPayload>();
         if (r.Item is not { } i) throw new IpcException(PlaylistErrorCodes.InvalidRequest, "Falta el elemento que se quiere añadir.");
-        var input = new PlaylistItemInput(PlaylistIpc.ToDbType(i.ItemType), i.SongId, i.BookNumber, i.Chapter, i.VerseStart, i.VerseEnd, i.BibleAbbreviation, i.Title, i.Note, i.ClearOnActivate);
+        var input = new PlaylistItemInput(PlaylistIpc.ToDbType(i.ItemType), i.SongId, i.BookNumber, i.Chapter, i.VerseStart, i.VerseEnd, i.BibleAbbreviation, i.Title, i.Note, i.ClearOnActivate, i.MediaId, i.StartMode, i.OnEnd, i.Loop ?? false);
         var result = await PlaylistIpc.RunAsync(() => playlists.AddItemAsync(r.PlaylistId, input, r.Position, cancellationToken)).ConfigureAwait(false);
         PlaylistIpc.PublishChanged(outbox, request.Id, result.PlaylistId, result.Revision, "itemAdded", result.ItemId);
         return null;
@@ -166,7 +168,7 @@ internal sealed class PlaylistUpdateItemHandler(IPlaylistRepository playlists, I
     public async Task<object?> HandleAsync(IpcEnvelope request, CancellationToken cancellationToken)
     {
         var r = request.GetPayload<PlaylistUpdateItemPayload>();
-        var update = new PlaylistItemUpdate(r.Title, r.Note, r.ClearOnActivate, r.BibleAbbreviation);
+        var update = new PlaylistItemUpdate(r.Title, r.Note, r.ClearOnActivate, r.BibleAbbreviation, r.StartMode, r.OnEnd, r.Loop);
         var result = await PlaylistIpc.RunAsync(() => playlists.UpdateItemAsync(r.PlaylistId, r.ItemId, update, r.ExpectedRevision, cancellationToken)).ConfigureAwait(false);
         // Sin cambios no hay revisión nueva ni evento (el panel no manda ediciones sin cambios: ver editor.ts).
         if (result.Changed) PlaylistIpc.PublishChanged(outbox, request.Id, result.PlaylistId, result.Revision, "itemUpdated", result.ItemId);

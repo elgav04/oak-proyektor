@@ -1,7 +1,7 @@
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useEffect, type RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { useStore } from "zustand";
 import { Button } from "@/components/ui/button";
 import type { BibleDto, PlaylistItemDto } from "@/ipc/protocol";
@@ -9,8 +9,9 @@ import { matchListSearchKey } from "../shortcuts";
 import type { ListController } from "./controller";
 import type { EditForm, ListEditor } from "./editor";
 import { orderedItems } from "./editModel";
+import { LibraryPicker } from "../media/LibraryPicker";
+import { mediaProblemText, typeLabel } from "./mediaText";
 
-const TYPE_LABEL: Record<string, string> = { song: "Canción", passage: "Pasaje", note: "Nota" };
 const MESSAGE_CLASS = { info: "border-green-700 bg-green-50 text-green-950", error: "border-amber-600 bg-amber-100 text-amber-950", conflict: "border-red-700 bg-red-50 text-red-950" } as const;
 
 function formatDate(date: string | null): string {
@@ -31,6 +32,8 @@ interface RowProps {
 
 /** Por qué no se puede proyectar (faltante, Biblia no instalada, pasaje no encontrado), o null. */
 function problemOf(item: PlaylistItemDto): string | null {
+  const media = mediaProblemText(item);
+  if (media) return media;
   if (item.isMissing) return "La canción ya no existe (se borró).";
   if (item.itemType === "passage" && item.resolution === "bibleNotInstalled") return `La Biblia ${item.bibleAbbreviation ?? ""} no está instalada.`;
   if (item.itemType === "passage" && item.resolution === "passageNotFound") return `La Biblia ${item.bibleAbbreviation ?? ""} no tiene este pasaje.`;
@@ -55,7 +58,7 @@ function Row({ item, index, total, selected, disabled, bibles, editor }: RowProp
       <div className="flex items-center gap-2">
         <button type="button" aria-label={`Arrastrar ${item.title}`} className="cursor-grab rounded px-1 text-lg leading-none text-neutral-500 hover:bg-neutral-100" {...attributes} {...listeners}>⠿</button>
         <span className="w-6 text-right text-sm tabular-nums text-neutral-500">{index + 1}</span>
-        <span className="w-16 text-xs font-semibold uppercase text-neutral-600">{TYPE_LABEL[item.itemType] ?? item.itemType}</span>
+        <span className="w-16 text-xs font-semibold uppercase text-neutral-600">{typeLabel(item)}</span>
         <span className={`min-w-0 flex-1 truncate text-lg ${item.itemType === "note" ? "italic" : "font-semibold"} ${item.isMissing ? "text-red-700 line-through" : ""}`}>{item.title}</span>
         {item.itemType === "note" && <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => { editor.openForm("note", item.id); }}>Editar</Button>}
         <Button type="button" variant="outline" size="sm" disabled={disabled || index === 0} aria-label={`Subir ${item.title}`} onClick={() => { editor.moveBy(item.id, -1); }}>↑</Button>
@@ -63,13 +66,35 @@ function Row({ item, index, total, selected, disabled, bibles, editor }: RowProp
         <Button type="button" variant="outline" size="sm" disabled={disabled || problem !== null && item.isMissing} aria-label={`Duplicar ${item.title}`} title="Duplicar justo después (Ctrl+D)" onClick={() => { editor.duplicateItem(item.id); }}>Duplicar</Button>
         <Button type="button" variant="outline" size="sm" disabled={disabled} aria-label={`Quitar ${item.title}`} title="Quitar de la lista (Supr; Ctrl+Z lo recupera)" onClick={() => { editor.removeItem(item.id); }}>✕ Quitar</Button>
       </div>
+      {item.itemType === "media" && item.mediaId !== null && !item.isMissing && (
+        <div className="flex flex-wrap items-center gap-3 pl-9 text-sm" data-testid="media-options">
+          <label className="flex items-center gap-1">Al activarlo
+            <select className="rounded border px-1 py-0.5" aria-label={`Al activar ${item.title}`} value={item.startMode ?? "READY"} disabled={disabled} onChange={(ev) => { editor.setMediaOptions(item.id, { startMode: ev.target.value === "PLAY" ? "PLAY" : "READY" }); }}>
+              <option value="PLAY">arranca solo</option>
+              <option value="READY">queda listo en pausa</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-1">Al terminar
+            <select className="rounded border px-1 py-0.5" aria-label={`Al terminar ${item.title}`} value={item.onEnd ?? "BACK"} disabled={disabled} onChange={(ev) => { editor.setMediaOptions(item.id, { onEnd: ev.target.value === "STAY" ? "STAY" : ev.target.value === "NEXT" ? "NEXT" : "BACK" }); }}>
+              <option value="BACK">volver a lo anterior</option>
+              <option value="STAY">quedarse</option>
+              <option value="NEXT">seguir con el siguiente</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-1">
+            <input type="checkbox" aria-label={`Repetir ${item.title}`} checked={item.loop} disabled={disabled} onChange={(ev) => { editor.setMediaOptions(item.id, { loop: ev.target.checked }); }} />
+            Repetir
+          </label>
+          {item.onEnd === "NEXT" && <span className="text-xs text-neutral-600">«Seguir» lo hace este panel: si el panel se atasca, el medio se queda al terminar.</span>}
+        </div>
+      )}
       {item.itemType === "note" && item.note && <p className="pl-9 text-sm text-neutral-700">{item.note}{item.clearOnActivate ? "  ·  limpia la pantalla al activarla" : ""}</p>}
       {item.itemType === "note" && !item.note && item.clearOnActivate && <p className="pl-9 text-sm text-neutral-700">Limpia la pantalla al activarla.</p>}
       {problem && (
         <div className="flex flex-col gap-1 pl-9" data-testid="problem">
           <p className="text-sm font-semibold text-red-700">{problem} No se puede proyectar; en EN VIVO se salta.</p>
           <div className="flex flex-wrap items-center gap-2">
-            {item.isMissing && <Button type="button" size="sm" disabled={disabled} onClick={() => { editor.startReplace(item.id); }}>Reemplazar por otra canción…</Button>}
+            {item.isMissing && item.itemType === "song" && <Button type="button" size="sm" disabled={disabled} onClick={() => { editor.startReplace(item.id); }}>Reemplazar por otra canción…</Button>}
             {item.itemType === "passage" && item.offeredBible && (
               <Button type="button" size="sm" disabled={disabled} onClick={() => { editor.setPassageBible(item.id, item.offeredBible ?? ""); }}>Usar la Biblia {item.offeredBible}</Button>
             )}
@@ -90,6 +115,43 @@ function Row({ item, index, total, selected, disabled, bibles, editor }: RowProp
         </div>
       )}
     </li>
+  );
+}
+
+/** Añadir un video o un audio de la biblioteca a la lista, con sus opciones (nada de esto toca la salida). */
+function MediaAdder({ editor, disabled }: { editor: ListEditor; disabled: boolean }) {
+  const [mediaId, setMediaId] = useState<number | null>(null);
+  const [startMode, setStartMode] = useState<"PLAY" | "READY" | null>(null);
+  const [onEnd, setOnEnd] = useState<"BACK" | "STAY" | "NEXT">("BACK");
+  const [loop, setLoop] = useState(false);
+  const add = (where: "end" | "after"): void => {
+    if (mediaId !== null) editor.addMedia(mediaId, { startMode, onEnd, loop }, where);
+  };
+  return (
+    <section className="flex flex-col gap-2 rounded-md border p-3" data-testid="media-add">
+      <h2 className="text-sm font-semibold">Añadir un video o un audio</h2>
+      <LibraryPicker kinds={["video", "audio"]} label="Medio de la biblioteca" value={mediaId} onChange={setMediaId} />
+      <label className="flex flex-col text-sm">Al activarlo
+        <select className="h-9 rounded border-2 px-1" aria-label="Al activar el medio nuevo" value={startMode ?? ""} onChange={(ev) => { setStartMode(ev.target.value === "PLAY" ? "PLAY" : ev.target.value === "READY" ? "READY" : null); }}>
+          <option value="">según el tipo (el video arranca solo, el audio queda listo)</option>
+          <option value="PLAY">arranca solo</option>
+          <option value="READY">queda listo en pausa</option>
+        </select>
+      </label>
+      <label className="flex flex-col text-sm">Al terminar
+        <select className="h-9 rounded border-2 px-1" aria-label="Al terminar el medio nuevo" value={onEnd} onChange={(ev) => { setOnEnd(ev.target.value === "STAY" ? "STAY" : ev.target.value === "NEXT" ? "NEXT" : "BACK"); }}>
+          <option value="BACK">volver a lo anterior</option>
+          <option value="STAY">quedarse</option>
+          <option value="NEXT">seguir con el siguiente</option>
+        </select>
+      </label>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" aria-label="Repetir el medio nuevo" checked={loop} onChange={(ev) => { setLoop(ev.target.checked); }} /> Repetir</label>
+      <div className="flex gap-2">
+        <Button type="button" size="sm" variant="outline" disabled={disabled || mediaId === null} onClick={() => { add("end"); }}>+ al final</Button>
+        <Button type="button" size="sm" variant="outline" disabled={disabled || mediaId === null} onClick={() => { add("after"); }}>+ después</Button>
+      </div>
+      <p className="text-xs text-neutral-500">Los medios se importan en la pestaña Biblioteca. Un audio nunca suena sin que lo pidas (queda listo en pausa).</p>
+    </section>
   );
 }
 
@@ -280,6 +342,7 @@ export function ListEditorView({ controller, editor, connected, searchRef }: { c
             )}
             <p className="text-xs text-neutral-500">Una nota no se proyecta; en EN VIVO se salta. Solo si marcas «limpiar» quita el texto de la pantalla al activarla.</p>
           </section>
+          <MediaAdder editor={editor} disabled={off} />
         </aside>
       </div>
     </div>

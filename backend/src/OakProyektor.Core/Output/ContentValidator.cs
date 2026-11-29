@@ -54,7 +54,7 @@ public static partial class ContentValidator
     {
         if (origin is null) return null;
         if (origin.PlaylistId < 1 || origin.ItemId < 1) return "El origen del slide tiene un identificador de lista o de elemento no válido.";
-        if (origin.ItemType is not (SlideOrigin.Song or SlideOrigin.Passage)) return "El origen del slide tiene un tipo de elemento desconocido (debe ser «song» o «passage»).";
+        if (origin.ItemType is not (SlideOrigin.Song or SlideOrigin.Passage or SlideOrigin.Media)) return "El origen del slide tiene un tipo de elemento desconocido (debe ser «song», «passage» o «media»).";
         if (origin.Position is < 0 or > SlideOrigin.MaxPosition) return $"El origen del slide tiene una posición fuera de rango (0 a {SlideOrigin.MaxPosition}).";
         return null;
     }

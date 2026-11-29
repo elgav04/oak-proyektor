@@ -11,7 +11,8 @@ internal interface IAudioService
 {
     /// <summary>Estado completo (ruta, dispositivos, pista, ajustes). Lee Windows en el momento: refleja el cableado de ahora.</summary>
     AudioStatePayload GetState();
-    void PlayTrack(long mediaId, string path, long durationMs, bool loop, bool startPlaying, int volumePct, int? fadeInMs, long order);
+    /// <param name="origin">El elemento de la lista de culto de donde viene (solo ids), o nulo. Con <paramref name="nextOnEnd"/> el fin de la pista se avisa al panel (<c>media.ended</c>).</param>
+    void PlayTrack(long mediaId, string path, long durationMs, bool loop, bool startPlaying, int volumePct, int? fadeInMs, long order, OakProyektor.Core.Output.SlideOrigin? origin = null, bool nextOnEnd = false);
     void PauseTrack(long order);
     void ResumeTrack(long order);
     void SeekTrack(long positionMs);
@@ -52,12 +53,40 @@ internal sealed class AudioService : IAudioService, IDisposable
         var def = devices.GetDefaultDevice();
         _lastDefaultId = def?.Id; _lastDefaultName = def?.Name;
         _engine = new AudioEngine(backend, devices, () => settings.Current.AudioConfig, logger);
-        _engine.Changed += Publish;
+        _engine.Changed += OnEngineChanged;
         _devices.Changed += OnDevicesChanged;
         _progress = new Timer(_ => TickProgress(), null, TimeSpan.FromMilliseconds(250), TimeSpan.FromMilliseconds(250));
     }
 
     private AudioSettings Config => _settings.Current.AudioConfig;
+
+    // La pista actual viene de un elemento de la lista (solo ids) y, si su «al terminar» es «seguir», el fin se avisa UNA vez al panel.
+    private OakProyektor.Core.Output.SlideOrigin? _trackOrigin;
+    private bool _nextOnEnd;
+    private bool _endedNotified;
+
+    private void OnEngineChanged()
+    {
+        try
+        {
+            if (_engine.Snapshot() is { } t)
+            {
+                OakProyektor.Core.Output.SlideOrigin? origin = null;
+                lock (_gate)
+                {
+                    if (t.Phase == AudioTrackPhase.Ended && _nextOnEnd && !_endedNotified) { _endedNotified = true; origin = _trackOrigin; }
+                }
+                if (origin is not null)
+                {
+                    _logger.LogInformation("La pista {MediaId} terminó (siguiente)", t.MediaId);
+                    _outbox.Publish(IpcEnvelope.Create(IpcKind.Event, IpcTypes.MediaEnded, new MediaEndedPayload(PlaybackTarget.Track, t.MediaId, origin)), Targets.Control);
+                }
+            }
+            else lock (_gate) { _trackOrigin = null; _nextOnEnd = false; }
+        }
+        catch (Exception ex) { _logger.LogError(ex, "Falló el aviso de fin de pista"); }
+        Publish();
+    }
 
     private void OnDevicesChanged()
     {
@@ -86,7 +115,9 @@ internal sealed class AudioService : IAudioService, IDisposable
         var cfg = Config;
         var route = AudioRoutePolicy.Evaluate(cfg, active, def);
         var devices = active.Select(d => new AudioDeviceDto(d.Id, d.Name, string.Equals(d.Id, def?.Id, StringComparison.Ordinal), string.Equals(d.Id, cfg.ChurchDeviceId, StringComparison.Ordinal))).ToList();
-        var track = _engine.Snapshot() is { } t ? new AudioTrackDto(t.MediaId, t.Phase, t.PositionMs, t.DurationMs, t.Loop, t.VolumePct, t.ErrorCode, t.ErrorMessage) : null;
+        OakProyektor.Core.Output.SlideOrigin? origin;
+        lock (_gate) origin = _trackOrigin;
+        var track = _engine.Snapshot() is { } t ? new AudioTrackDto(t.MediaId, t.Phase, t.PositionMs, t.DurationMs, t.Loop, t.VolumePct, t.ErrorCode, t.ErrorMessage, origin) : null;
         AudioDefaultChangeDto? change;
         long seq;
         lock (_gate) { change = _defaultChange; seq = ++_seq; }
@@ -115,8 +146,9 @@ internal sealed class AudioService : IAudioService, IDisposable
         catch (Exception ex) { _logger.LogDebug(ex, "No se pudo publicar el avance de la pista"); }
     }
 
-    public void PlayTrack(long mediaId, string path, long durationMs, bool loop, bool startPlaying, int volumePct, int? fadeInMs, long order)
+    public void PlayTrack(long mediaId, string path, long durationMs, bool loop, bool startPlaying, int volumePct, int? fadeInMs, long order, OakProyektor.Core.Output.SlideOrigin? origin = null, bool nextOnEnd = false)
     {
+        lock (_gate) { _trackOrigin = origin; _nextOnEnd = nextOnEnd && origin is not null; _endedNotified = false; }
         try { _engine.Play(mediaId, path, durationMs, loop, startPlaying, volumePct, fadeInMs ?? Config.TrackFadeInMs, order); }
         catch (AudioException ex) { Publish(); throw new IpcException(ex.Code, ex.Message, ex); }
     }

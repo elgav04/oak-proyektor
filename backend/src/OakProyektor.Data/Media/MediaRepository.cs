@@ -159,6 +159,10 @@ public sealed class MediaRepository(
             await LockAsync(c, tx, ct).ConfigureAwait(false);
             var item = await ReadOneAsync(c, tx, "Id = @v", id, ct).ConfigureAwait(false);
             if (item is null) return new MediaDeleteResult(false, null, null, false);
+            // v19: un medio que es el fondo propio de canciones NO se borra (la canción perdería su fondo en silencio). Los elementos de LISTAS sí: quedan «faltantes» con su título (como una canción borrada).
+            var songs = await c.ExecuteScalarAsync<long>(Write("SELECT COUNT(*) FROM Songs WHERE BackgroundMediaId = @id", new { id }, tx, ct)).ConfigureAwait(false);
+            if (songs > 0)
+                throw new MediaException("media.inUse", songs == 1 ? "Es el fondo de 1 canción: cambia el fondo de esa canción antes de borrarlo." : $"Es el fondo de {songs} canciones: cambia su fondo antes de borrarlo.");
             await c.ExecuteAsync(Write("DELETE FROM MediaItems WHERE Id = @id", new { id }, tx, ct)).ConfigureAwait(false);
             _logger.LogInformation("Medio {MediaId} borrado", id);
             return new MediaDeleteResult(true, item.Sha256, item.Ext, item.HasThumbnail);

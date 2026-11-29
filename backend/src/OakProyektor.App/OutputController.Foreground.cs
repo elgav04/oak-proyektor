@@ -129,6 +129,9 @@ internal sealed partial class OutputController
                 lock (_gate) _state = ForegroundEngine.Ended(_state, report.Id);
                 _logger.LogInformation("El video {MediaId} terminó ({OnEnd})", fg.MediaId, fg.OnEnd);
                 Publish();
+                // «Seguir con el siguiente» lo decide el PANEL (conoce la lista): el backend solo se lo dice, con ids. Sin panel (congelado) el video queda en su último fotograma.
+                if (fg.OnEnd == ForegroundEndAction.Next && fg.Origin is { } origin)
+                    _outbox.Publish(IpcEnvelope.Create(IpcKind.Event, IpcTypes.MediaEnded, new MediaEndedPayload(PlaybackTarget.Foreground, fg.MediaId, origin)), Targets.Control);
                 break;
             case ReportedPlayback.Error:
                 lock (_gate) { if (_state.Foreground?.Id == report.Id) _state = _state.WithForeground(null); }

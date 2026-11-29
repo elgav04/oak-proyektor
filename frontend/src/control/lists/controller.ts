@@ -21,9 +21,10 @@ import { BIBLE_DEFAULT_THEME } from "../bible/defaults";
 import { createLatestSender, realClock, type Clock } from "../bible/latest";
 import { createBlocksMeasurer } from "../bible/measure";
 import { buildPassage, projectionTheme } from "../bible/slide";
+import { sendSongBackground } from "../songBackground";
 import { SONG_DEFAULT_SETTINGS } from "../songs/defaults";
 import { deriveSlides, paginateChunk, uniqueChunks, warmChunks } from "../songs/slides";
-import { activeFromOutput, localDate, pickDefaultList, stepItem, whyNotProjectable, type ActiveItem } from "./active";
+import { activeFromOutput, localDate, pickDefaultList, stepItem, whyNotProjectable, type ActiveItem, type TrackOrigin } from "./active";
 
 /**
  * Controlador de la pestaña «Lista» (modo EN VIVO). Estado de VISTA (cursor, modo, lo cargado) + IPC; todo lo que importa lo manda el backend:
@@ -105,13 +106,15 @@ export interface ListViewState {
   notice: string | null;
   contents: Record<number, ContentState>;
   requested: Requested | null;
+  /** v19: la pista de audio que viene de un elemento de la lista (de `audio.stateChanged`; solo ids y fase), o nulo. Sin estado de negocio: es el eco de lo que confirma el backend. */
+  track: TrackOrigin | null;
   /** Se intentó pasar a EN VIVO con una edición pendiente: el motivo (barra de aviso con «Descartar y pasar» / «Seguir editando»). */
   leaveWarning: string | null;
 }
 
 const initialState: ListViewState = {
   loaded: false, mode: "live", lists: [], error: null, openId: null, list: null, loadingList: false, settings: null,
-  cursor: 0, atEnd: false, notice: null, contents: {}, requested: null, leaveWarning: null,
+  cursor: 0, atEnd: false, notice: null, contents: {}, requested: null, track: null, leaveWarning: null,
 };
 
 const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : typeof error === "object" && error !== null && "message" in error ? String(error.message) : String(error));
@@ -297,9 +300,9 @@ export function createListController(deps: ListControllerDeps): ListController {
         const fromIndex = a ? list.items.findIndex((i) => i.id === a.itemId) : get().cursor - 1;
         const targets: PlaylistItemDto[] = [];
         const here = list.items[get().cursor];
-        if (here?.projectable) targets.push(here);
+        if (here?.projectable && here.itemType !== "media") targets.push(here);   // un medio no tiene diapositivas que preparar
         const next = list.items[stepItem(list.items, a ? fromIndex : get().cursor, 1).index ?? -1];
-        if (next && !targets.includes(next)) targets.push(next);
+        if (next && next.itemType !== "media" && !targets.includes(next)) targets.push(next);
         for (const item of targets) {
           if (token !== prefetchToken || gone()) return;
           await ensureContent(item);   // de uno en uno: nunca se acumulan mediciones
@@ -310,11 +313,16 @@ export function createListController(deps: ListControllerDeps): ListController {
 
   // ───────── dónde estamos ─────────
 
+  /** El elemento de la lista abierta que está en pantalla, derivado del estado que confirma el backend (texto, video en primer plano o pista). */
+  function activeNow(list: PlaylistPayload | null = get().list): ActiveItem | null {
+    return activeFromOutput(deps.getOutput(), list, get().track);
+  }
+
   function anchor(): ActiveItem | null {
     const r = get().requested;
     const inflightFor = deps.inflightMs ?? 4000;
     if (r?.inflight && now() - r.at < inflightFor) return { itemId: r.itemId, position: r.position };
-    const active = activeFromOutput(deps.getOutput(), get().list);
+    const active = activeNow();
     if (active) return active;
     return r && get().list?.items.some((i) => i.id === r.itemId) ? { itemId: r.itemId, position: r.position } : null;
   }
@@ -333,20 +341,14 @@ export function createListController(deps: ListControllerDeps): ListController {
   let projToken = 0;
   const BACKGROUND_FADE_MS = 600;
 
-  /** Fondo propio de la canción: solo si lo tiene y no es el que ya se aplicó; UN `output.setBackground` por el carril lento. Sin fondo propio NO se manda nada (no corta el video actual). */
+  /** Fondo propio de la canción: solo si lo tiene y no es el que ya se aplicó; UN `output.setBackground` (o `media.setBackground` si es de la biblioteca, v19) por el carril lento. Sin fondo propio NO se manda nada (no corta el video actual). */
   const applyBackground = (content: ItemContent, item: PlaylistItemDto): void => {
     const bg = content.background;
     if (!bg) return;
     const key = `${String(item.songId)}:${JSON.stringify(bg)}`;
     if (key === appliedBackground) return;
     appliedBackground = key;
-    backgroundCommandId = api.send("output.setBackground", {
-      kind: bg.kind === "color" ? "color" : bg.kind === "image" ? "image" : "video",
-      path: bg.kind === "color" ? null : bg.path,
-      color: bg.color,
-      muted: bg.muted,
-      transitionMs: BACKGROUND_FADE_MS,
-    });
+    backgroundCommandId = sendSongBackground(api, bg, BACKGROUND_FADE_MS);
   };
 
   const indexOfItem = (itemId: number): number => get().list?.items.findIndex((i) => i.id === itemId) ?? -1;
@@ -355,8 +357,10 @@ export function createListController(deps: ListControllerDeps): ListController {
     const blocks = content.slides[position];
     const list = get().list;
     if (!blocks || !list) return;
+    stopListForeground();   // un video de la lista que quedó en pantalla (terminó y «se queda») no tapa el texto del elemento nuevo
     applyBackground(content, item);   // antes que el texto (otro carril, sin orden garantizado: el fondo es una capa independiente)
-    set({ requested: { itemId: item.id, position, inflight: true, at: now() }, cursor: index, atEnd: false, notice: null });
+    set({ requested: { itemId: item.id, position, inflight: true, at: now() }, cursor: index, atEnd: false, notice: carryNotice });
+    carryNotice = null;
     const message: ProjectionMessage = { blocks, theme: content.theme, transitionMs: content.transitionMs, origin: { playlistId: list.id, itemId: item.id, itemType: item.itemType, position } };
     if (immediate) sender.now(message);
     else sender.push(message);
@@ -370,14 +374,54 @@ export function createListController(deps: ListControllerDeps): ListController {
     const token = ++projToken;
     const why = whyNotProjectable(item);
     if (why) { set({ cursor: index, notice: why }); return; }
+    if (item.itemType === "media") { activateMedia(index, item); return; }
     const cached = cachedReady(item);
     if (cached) { showSlide(index, item, cached, Math.min(position, cached.slides.length - 1), immediate); return; }
     set({ cursor: index });
     void ensureContent(item).then((content) => {
       if (token !== projToken || gone()) return;
-      if (!content) { set({ notice: `No se pudo preparar «${item.title}»: ${errorOf(item.id)}` }); return; }
+      if (!content) { carryNotice = null; set({ notice: `No se pudo preparar «${item.title}»: ${errorOf(item.id)}` }); return; }
       showSlide(index, item, content, Math.min(position, content.slides.length - 1), immediate);
     });
+  };
+
+  // ───────── medios (v19): un video o un audio de la biblioteca como elemento de la lista ─────────
+
+  let lastPlayId: string | null = null;
+  /** Un aviso (p. ej. «se omitió …») que debe sobrevivir al «notice: null» de la proyección que lo provoca: esa proyección puede tardar (el contenido aún se está preparando). */
+  let carryNotice: string | null = null;
+  const END_WIRE = { BACK: "back", STAY: "stay", NEXT: "next" } as const;
+
+  /** Quita el video en primer plano SI viene de esta lista (un video suelto de la biblioteca no se toca). El carril de prioridad lo atiende sin esperar. */
+  const stopListForeground = (): void => {
+    const origin = deps.getOutput()?.state.foreground?.origin;
+    const list = get().list;
+    if (origin && list && origin.playlistId === list.id) api.send("media.stop", { target: "foreground" });
+  };
+
+  /**
+   * Activa un elemento de medio: UN `media.play` con las opciones del elemento (arranca solo o queda listo; al terminar: volver, quedarse o seguir) y el origen (solo ids), para que el elemento activo
+   * se derive del estado que confirma el backend. Un audio se carga LISTO en pausa por defecto (`startMode` READY): un sonido no pedido en plena oración es el peor error. No toca el texto ni el fondo.
+   */
+  const activateMedia = (index: number, item: PlaylistItemDto): void => {
+    const list = get().list;
+    if (!list || item.mediaId === null) return;
+    sender.cancel();   // un texto que estaba por enviarse no debe llegar DESPUÉS de activar el medio
+    if (item.mediaKind === "audio") stopListForeground();
+    set({ requested: { itemId: item.id, position: 0, inflight: true, at: now() }, cursor: index, atEnd: false, notice: null });
+    lastPlayId = api.send("media.play", {
+      mediaId: item.mediaId,
+      startPlaying: item.startMode !== "READY",
+      volumePct: null,
+      muted: false,
+      loop: item.loop,
+      fadeInMs: null,
+      fadeOutMs: null,
+      backdrop: "black",
+      onEnd: END_WIRE[item.onEnd === "STAY" || item.onEnd === "NEXT" ? item.onEnd : "BACK"],
+      origin: { playlistId: list.id, itemId: item.id, itemType: "media", position: 0 },
+    });
+    schedulePrefetch();
   };
 
   const errorOf = (itemId: number): string => {
@@ -388,6 +432,7 @@ export function createListController(deps: ListControllerDeps): ListController {
   const clearScreen = (): void => {
     sender.cancel();
     projToken++;
+    stopListForeground();
     const r = get().requested;
     const content = r ? (get().contents[r.itemId]) : undefined;
     const transitionMs = content?.status === "ready" ? content.content.transitionMs : songSettings.transitionMs;
@@ -407,9 +452,9 @@ export function createListController(deps: ListControllerDeps): ListController {
       set({ notice: [noticeFor(r.skipped), direction > 0 ? "No hay más elementos que proyectar después de este." : "No hay elementos anteriores que proyectar."].filter(Boolean).join(" · ") });
       return;
     }
+    carryNotice = noticeFor(r.skipped);
     projectItemSlide(r.index, 0, true);
-    const skipped = noticeFor(r.skipped);
-    if (skipped) set({ notice: skipped });
+    if (carryNotice) set({ notice: carryNotice });
   };
 
   const stepSlide = (direction: 1 | -1): void => {
@@ -424,6 +469,11 @@ export function createListController(deps: ListControllerDeps): ListController {
     const index = indexOfItem(a.itemId);
     const item = list.items[index];
     if (!item) return;
+    if (item.itemType === "media") {
+      // Un medio no tiene diapositivas: «siguiente» ya es el final del elemento (con el mismo ajuste de la lista) y «anterior» no hace nada. Nunca para ni salta un video por una pulsación de más.
+      if (direction > 0) atItemEnd(list, index);
+      return;
+    }
     const content = cachedReady(item);
     if (!content) {
       void ensureContent(item).then((loaded) => { if (loaded && !gone()) stepSlide(direction); });
@@ -432,7 +482,11 @@ export function createListController(deps: ListControllerDeps): ListController {
     const target = a.position + direction;
     if (target >= 0 && target < content.slides.length) { projectItemSlide(index, target, false); return; }
     if (direction < 0) { set({ atEnd: false }); return; }   // antes de la primera no pasa nada
-    // Al final del elemento (decisión aprobada): por defecto se QUEDA («FIN · siguiente: …»); configurable a pasar al siguiente o a limpiar.
+    atItemEnd(list, index);
+  };
+
+  /** Al final del elemento (decisión aprobada): por defecto se QUEDA («FIN · siguiente: …»); configurable a pasar al siguiente o a limpiar. */
+  const atItemEnd = (list: PlaylistPayload, index: number): void => {
     switch (get().settings?.onItemEnd ?? "stay") {
       case "next": {
         const r = stepItem(list.items, index, 1);
@@ -462,6 +516,8 @@ export function createListController(deps: ListControllerDeps): ListController {
     if (pl.status === "fulfilled") set({ settings: pl.value });
     if (song.status === "fulfilled") songSettings = song.value;
     if (bible.status === "fulfilled") bibleSettings = bible.value;
+    // La pista que viene de la lista (tras recargar el panel se recupera sola del estado del backend). Sin audio no pasa nada.
+    try { const audio = await api.request("audio.getState", {}); if (!gone()) onAudio({ ...audio }); } catch { /* sin estado de audio: la pista simplemente no se marca */ }
   };
 
   const refreshLists = async (): Promise<void> => {
@@ -481,7 +537,7 @@ export function createListController(deps: ListControllerDeps): ListController {
       const previous = get().list?.items[get().cursor]?.id ?? null;
       let cursor: number;
       if (reset || previous === null) {
-        const active = activeFromOutput(deps.getOutput(), list);
+        const active = activeNow(list);
         const activeIndex = active ? list.items.findIndex((i) => i.id === active.itemId) : -1;
         cursor = activeIndex >= 0 ? activeIndex : Math.max(0, stepItem(list.items, null, 1).index ?? 0);
       } else {
@@ -546,12 +602,51 @@ export function createListController(deps: ListControllerDeps): ListController {
   const onOutput = (payload: OutputStateChangedPayload): void => {
     const r = get().requested;
     const origin = payload.state.content.slide?.origin;
+    const fgOrigin = payload.state.foreground?.origin;
     const list = get().list;
     if (r?.inflight && origin && list && origin.playlistId === list.id && origin.itemId === r.itemId && origin.position === r.position) set({ requested: { ...r, inflight: false } });
+    else if (r?.inflight && fgOrigin && list && fgOrigin.playlistId === list.id && fgOrigin.itemId === r.itemId) set({ requested: { ...r, inflight: false } });
+  };
+
+  /** La pista de audio que viene de un elemento de la lista (o ninguna). Solo ids y fase: el panel no guarda nada de negocio. */
+  const onAudio = (payload: EventPayloads["audio.stateChanged"]): void => {
+    const t = payload.track;
+    const track: TrackOrigin | null = t?.origin ? { origin: t.origin, phase: t.phase } : null;
+    const previous = get().track;
+    if (previous?.phase === track?.phase && previous?.origin.itemId === track?.origin.itemId && previous?.origin.playlistId === track?.origin.playlistId) return;
+    set({ track });
+    const r = get().requested;
+    if (r?.inflight && track && track.origin.itemId === r.itemId) set({ requested: { ...r, inflight: false } });
+  };
+
+  /**
+   * Un medio de la lista terminó con «seguir con el siguiente» (v19): lo decide el PANEL, que conoce la lista. Solo si ese elemento sigue siendo el activo (si el operador ya pasó a otra cosa,
+   * no se encadena nada). Con el panel congelado este aviso nunca se procesa y el medio simplemente se queda (el comportamiento seguro de «quedarse»).
+   */
+  const onMediaEnded = (p: EventPayloads["media.ended"]): void => {
+    const list = get().list;
+    if (!list || gone() || get().mode !== "live" || p.origin.playlistId !== list.id) return;
+    const index = indexOfItem(p.origin.itemId);
+    if (index < 0) return;
+    // ¿Sigue siendo ESE medio lo que está en pantalla? Un video se sabe por su origen en el estado confirmado (el texto de la canción anterior sigue debajo del video: no cuenta); una pista, por ser el
+    // elemento activo (si el operador ya proyectó otra cosa, no se encadena nada). Si el operador ya pasó a otro elemento, este aviso se ignora: nunca se salta por duplicado.
+    const a = anchor();
+    const current = p.target === "foreground" ? deps.getOutput()?.state.foreground?.origin?.itemId === p.origin.itemId : a === null || a.itemId === p.origin.itemId;
+    if (!current) return;
+    const r = stepItem(list.items, index, 1);
+    if (r.index === null) { set({ atEnd: true, notice: [noticeFor(r.skipped), "Terminó el último elemento de la lista que se puede proyectar."].filter(Boolean).join(" · ") }); return; }
+    carryNotice = noticeFor(r.skipped);
+    projectItemSlide(r.index, 0, true);
+    if (carryNotice) set({ notice: carryNotice });
   };
 
   const onFailed = (p: EventPayloads["command.failed"]): void => {
     if (p.commandId === backgroundCommandId) appliedBackground = null;   // el fondo no se pudo aplicar: la próxima proyección de la canción lo reintenta
+    if (p.commandId === lastPlayId) {
+      const r = get().requested;
+      const title = r ? get().list?.items.find((i) => i.id === r.itemId)?.title : undefined;
+      set({ requested: r ? { ...r, inflight: false } : null, notice: `No se pudo reproducir${title ? ` «${title}»` : ""}: ${p.error.message}` });
+    }
     if (p.commandId === lastShowId) {
       const r = get().requested;
       set({ requested: r ? { ...r, inflight: false } : null, notice: `La salida rechazó la diapositiva: ${p.error.message}` });
@@ -568,6 +663,8 @@ export function createListController(deps: ListControllerDeps): ListController {
           api.subscribe("playlist.changed", onPlaylistChanged),
           api.subscribe("song.changed", onSongChanged),
           api.subscribe("output.stateChanged", onOutput),
+          api.subscribe("audio.stateChanged", onAudio),
+          api.subscribe("media.ended", onMediaEnded),
           api.subscribe("command.failed", onFailed),
         );
       }

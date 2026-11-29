@@ -70,6 +70,13 @@ export interface ListEditorDeps {
   today?: () => string;
 }
 
+/** Opciones de un elemento de medio (protocolo v19). */
+export interface MediaOptions {
+  startMode: "PLAY" | "READY" | null;
+  onEnd: "BACK" | "STAY" | "NEXT" | null;
+  loop: boolean;
+}
+
 export interface AddResult {
   ok: boolean;
   message: string;
@@ -99,6 +106,10 @@ export interface ListEditor {
   duplicateSelected(): void;
   undo(): void;
   setPassageBible(itemId: number, bible: string): void;
+  /** v19: añade un video o un audio de la biblioteca (nulo en una opción = el valor por defecto del tipo: un video arranca solo, un audio queda listo; al terminar, volver). */
+  addMedia(mediaId: number, options: MediaOptions, where: "end" | "after"): void;
+  /** v19: cambia cómo arranca, qué hace al terminar o si se repite un elemento de medio (una opción que no cambia no manda nada). */
+  setMediaOptions(itemId: number, options: Partial<MediaOptions>): void;
   // búsqueda de canciones
   setQuery(query: string): void;
   moveResult(delta: number): void;
@@ -521,6 +532,24 @@ export function createListEditor(deps: ListEditorDeps): ListEditor {
       if (!removed) return;
       set({ lastRemoved: null });
       void addItem(removed.dto, removed.index).then(() => { notify({ kind: "info", text: `Se recuperó «${removed.title}».` }); });
+    },
+    addMedia(mediaId, options, where) {
+      void addItem({
+        itemType: "media", songId: null, bookNumber: null, chapter: null, verseStart: null, verseEnd: null, bibleAbbreviation: null, title: null, note: null, clearOnActivate: false,
+        mediaId, startMode: options.startMode, onEnd: options.onEnd, loop: options.loop,
+      }, positionFor(where));
+    },
+    setMediaOptions(itemId, options) {
+      const id = openId();
+      const item = displayed().find((i) => i.id === itemId);
+      if (id === null || item?.itemType !== "media") return;
+      const startMode = options.startMode !== undefined && options.startMode !== item.startMode ? options.startMode : null;
+      const onEnd = options.onEnd !== undefined && options.onEnd !== item.onEnd ? options.onEnd : null;
+      const loop = options.loop !== undefined && options.loop !== item.loop ? options.loop : null;
+      if (startMode === null && onEnd === null && loop === null) return;   // sin cambios: el backend no contestaría con un evento
+      void enqueue(async () => {
+        bump(await send("playlist.updateItem", { playlistId: id, itemId, title: null, note: null, clearOnActivate: null, bibleAbbreviation: null, startMode, onEnd, loop, expectedRevision: known.revision }));
+      });
     },
     setPassageBible(itemId, bible) {
       const id = openId();

@@ -50,7 +50,7 @@ test("al abrir la pestaña se elige la lista de HOY, el cursor cae en el primer 
   assert.equal(m.get().cursor, 0);
   assert.equal(m.get().settings.onItemEnd, "stay");
   assert.equal(m.b.commands.length, 0, "abrir la lista no manda ningún comando");
-  assert.ok(m.b.queries.every((q) => ["playlist.getSettings", "song.getSettings", "bible.getSettings", "playlist.list", "playlist.get", "song.get", "bible.chapter"].includes(q.type)));
+  assert.ok(m.b.queries.every((q) => ["playlist.getSettings", "song.getSettings", "bible.getSettings", "playlist.list", "playlist.get", "song.get", "bible.chapter", "audio.getState"].includes(q.type)));
   m.controller.dispose();
 });
 

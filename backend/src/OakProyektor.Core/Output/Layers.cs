@@ -76,6 +76,8 @@ public sealed record SlideOrigin(long PlaylistId, long ItemId, string ItemType, 
 {
     public const string Song = "song";
     public const string Passage = "passage";
+    /// <summary>Un video o un audio de la biblioteca activado desde la lista (v19). <c>Position</c> es siempre 0.</summary>
+    public const string Media = "media";
     public const int MaxPosition = 9999;
 }
 

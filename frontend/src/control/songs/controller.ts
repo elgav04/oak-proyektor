@@ -18,6 +18,7 @@ import type {
 import { createLatestSender, realClock, type Clock } from "../bible/latest";
 import { createBlocksMeasurer } from "../bible/measure";
 import { projectionTheme } from "../bible/slide";
+import { sendSongBackground } from "../songBackground";
 import { SONG_DEFAULT_SETTINGS } from "./defaults";
 import { decodeSongFile, MAX_FILE_BYTES, type ForcedEncoding } from "./fileDecoder";
 import { deriveSlides, paginateChunk, uniqueChunks, warmChunks, type SongSlide } from "./slides";
@@ -221,6 +222,7 @@ export function saveBlocker(e: EditorState): string | null {
   if (e.parse.errors.length > 0) return e.parse.errors[0] ?? "El texto tiene errores.";
   if (unresolvedOrder(e.order, e.sections).length > 0) return "El orden hace referencia a una sección que ya no existe: quita ese elemento o vuelve a escribir su etiqueta.";
   if (e.sections.length > 0 && e.order.length === 0) return "El orden está vacío: añade al menos una sección.";
+  if (e.background?.kind === "media" && e.background.mediaId === null) return "Elige el medio de la biblioteca que se usa de fondo (o cambia el tipo de fondo).";
   return null;
 }
 
@@ -571,20 +573,14 @@ export function createSongController(deps: SongControllerDeps): SongController {
     else void loadProjection(p.songId, true);
   }
 
-  /** Fondo propio de la canción: si lo tiene y no es el que ya se aplicó, UN `output.setBackground` (carril lento, validado por el backend). Sin fondo propio NO toca el actual. */
+  /** Fondo propio de la canción: si lo tiene y no es el que ya se aplicó, UN `output.setBackground` o `media.setBackground` si es de la biblioteca (carril lento, validado por el backend). Sin fondo propio NO toca el actual. */
   const applyBackground = (p: ProjectionState): void => {
     const bg = p.background;
     if (!bg) return;
     const key = `${String(p.songId)}:${JSON.stringify(bg)}`;
     if (key === appliedBackground) return;
     appliedBackground = key;
-    backgroundCommandId = api.send("output.setBackground", {
-      kind: bg.kind === "color" ? "color" : bg.kind === "image" ? "image" : "video",
-      path: bg.kind === "color" ? null : bg.path,
-      color: bg.color,
-      muted: bg.muted,
-      transitionMs: BACKGROUND_FADE_MS,
-    });
+    backgroundCommandId = sendSongBackground(api, bg, BACKGROUND_FADE_MS);
   };
 
   const projectAt = (index: number, immediate: boolean): void => {

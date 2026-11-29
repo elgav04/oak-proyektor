@@ -14,10 +14,10 @@ public enum PlaybackTarget
 /// <summary>
 /// <c>media.play</c>: reproduce un elemento de la biblioteca. Un VIDEO pasa a primer plano; un AUDIO lo toma el motor de pistas; una imagen se rechaza. <c>StartPlaying</c> nulo = el valor por defecto
 /// del tipo (video: arrancar; audio: dejarlo listo en pausa, para que un sonido nunca arranque sin pedirlo). <c>VolumePct</c> nulo = 100. <c>FadeInMs</c>/<c>FadeOutMs</c> nulos = los ajustes.
-/// <c>Backdrop</c> y <c>OnEnd</c> solo valen para el video. La COPIA local la resuelve el backend: nunca una ruta del cliente.
+/// <c>Backdrop</c> solo vale para el video; <c>OnEnd</c> vale para ambos (<c>Next</c> solo con <c>Origin</c>: avisa al panel con <c>media.ended</c>). <c>Origin</c> (v19) = el elemento de la lista de culto de donde viene (<c>itemType: "media"</c>; solo ids): el panel deriva de él el elemento activo. La COPIA local la resuelve el backend: nunca una ruta del cliente.
 /// </summary>
 public sealed record MediaPlayPayload(
-    long MediaId, bool? StartPlaying, int? VolumePct, bool Muted, bool Loop, int? FadeInMs, int? FadeOutMs, ForegroundBackdrop Backdrop, ForegroundEndAction OnEnd);
+    long MediaId, bool? StartPlaying, int? VolumePct, bool Muted, bool Loop, int? FadeInMs, int? FadeOutMs, ForegroundBackdrop Backdrop, ForegroundEndAction OnEnd, SlideOrigin? Origin = null);
 
 /// <summary><c>media.pause</c>, <c>media.resume</c> y <c>media.stop</c>.</summary>
 public sealed record MediaTransportPayload(PlaybackTarget Target);
@@ -47,6 +47,12 @@ public sealed record MediaReportProgressPayload(string Id, long PositionMs, long
 /// identifica por <c>audio.stateChanged</c>). La verdad del video es la salida; el avance del panel es solo un indicador.
 /// </summary>
 public sealed record MediaProgressPayload(PlaybackTarget Target, string? Id, long PositionMs, long DurationMs, bool Playing);
+
+/// <summary>
+/// Evento <c>media.ended</c> (v19, al panel): el medio que se activó desde la lista terminó y su «al terminar» era <c>NEXT</c> (seguir con el siguiente). Solo ids. El panel decide qué hacer (activar el
+/// siguiente elemento proyectable); si nadie lo recoge (panel congelado), el video queda en su último fotograma y la pista detenida: el comportamiento seguro de «quedarse».
+/// </summary>
+public sealed record MediaEndedPayload(PlaybackTarget Target, long MediaId, SlideOrigin Origin);
 
 /// <summary>Evento <c>media.playbackFailed</c> (al panel): un video en primer plano no pudo reproducirse (la salida ya lo dejó en pausa). El texto lo pone el backend.</summary>
 public sealed record MediaPlaybackFailedPayload(string Id, string Code, string Message);
@@ -80,7 +86,7 @@ public sealed record AudioRouteDto(
 
 /// <summary>La pista de audio actual (o nula si no hay ninguna). La posición viene en <c>media.progress</c>; aquí solo se informa en cambios de estado.</summary>
 public sealed record AudioTrackDto(
-    long MediaId, AudioTrackPhase Phase, long PositionMs, long DurationMs, bool Loop, int VolumePct, string? ErrorCode, string? ErrorMessage);
+    long MediaId, AudioTrackPhase Phase, long PositionMs, long DurationMs, bool Loop, int VolumePct, string? ErrorCode, string? ErrorMessage, SlideOrigin? Origin = null);
 
 /// <summary>Último cambio del dispositivo predeterminado de Windows desde que arrancó la aplicación (nulo si no cambió): el panel avisa «cambió durante el servicio». <c>At</c> = ISO 8601 UTC.</summary>
 public sealed record AudioDefaultChangeDto(string? FromName, string? ToName, string At);

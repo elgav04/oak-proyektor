@@ -15,14 +15,15 @@ public sealed record PlaylistListPayload(bool Truncated, IReadOnlyList<PlaylistS
 public sealed record PlaylistGetRequest(long Id);
 
 /// <summary>
-/// Un elemento de la lista. <c>ItemType</c>: <c>song</c> | <c>passage</c> | <c>note</c>. <c>Title</c> es el título ACTUAL de la canción (la instantánea si falta). <c>IsMissing</c>: la
+/// Un elemento de la lista. <c>ItemType</c>: <c>song</c> | <c>passage</c> | <c>note</c> | <c>media</c> (v19: un video o un audio de la biblioteca; <c>MediaKind</c> = <c>video</c> | <c>audio</c>, <c>StartMode</c> = <c>PLAY</c> | <c>READY</c>, <c>OnEnd</c> = <c>BACK</c> | <c>STAY</c> | <c>NEXT</c>, <c>MediaProblem</c> = <c>fileMissing</c> | <c>unsupported</c> | nulo; si el medio se borró, <c>IsMissing</c> y <c>MediaId</c> nulo). <c>Title</c> es el título ACTUAL de la canción (la instantánea si falta). <c>IsMissing</c>: la
 /// canción ya no existe. <c>Resolution</c> (solo pasajes): <c>resolved</c> | <c>bibleNotInstalled</c> | <c>passageNotFound</c>; <c>OfferedBible</c>: la Biblia por defecto que sí tiene el pasaje
 /// (se OFRECE, nunca se aplica sola). <c>Projectable</c>: lo calcula el backend; «siguiente» y «anterior» saltan lo que no lo es (faltantes, pasajes sin resolver, notas).
 /// </summary>
 public sealed record PlaylistItemDto(
     long Id, int Position, string ItemType, string Title, bool IsMissing, long? SongId,
     int? BookNumber, int? Chapter, int? VerseStart, int? VerseEnd, string? BibleAbbreviation,
-    string? Note, bool ClearOnActivate, string? Resolution, string? OfferedBible, bool Projectable);
+    string? Note, bool ClearOnActivate, string? Resolution, string? OfferedBible, bool Projectable,
+    long? MediaId, string? MediaKind, string? StartMode, string? OnEnd, bool Loop, string? MediaProblem, long? DurationMs);
 
 /// <summary>Reply de <c>playlist.get</c>: la lista con sus elementos en orden (<c>Position</c> = 0..n−1).</summary>
 public sealed record PlaylistPayload(
@@ -38,7 +39,8 @@ public sealed record PlaylistUpdatePayload(long Id, string Name, string? Service
 /// (<c>Title</c>, <c>Note</c> opcional y <c>ClearOnActivate</c>, apagado por defecto). El título de una canción se toma de la canción.
 /// </summary>
 public sealed record PlaylistNewItemDto(
-    string ItemType, long? SongId, int? BookNumber, int? Chapter, int? VerseStart, int? VerseEnd, string? BibleAbbreviation, string? Title, string? Note, bool ClearOnActivate);
+    string ItemType, long? SongId, int? BookNumber, int? Chapter, int? VerseStart, int? VerseEnd, string? BibleAbbreviation, string? Title, string? Note, bool ClearOnActivate,
+    long? MediaId = null, string? StartMode = null, string? OnEnd = null, bool? Loop = null);
 
 /// <summary><c>playlist.addItem</c>: <c>Position</c> nulo = al final. No exige revisión (añadir no destruye nada), pero sube la de la lista.</summary>
 public sealed record PlaylistAddItemPayload(long PlaylistId, PlaylistNewItemDto Item, int? Position);
@@ -49,7 +51,7 @@ public sealed record PlaylistRemoveItemPayload(long PlaylistId, long ItemId, int
 
 /// <summary><c>playlist.updateItem</c>: lo que viene nulo no se toca (<c>Note</c> vacío la borra). Una nota admite título, texto y «limpiar al activar»; un pasaje, su Biblia preferida.</summary>
 public sealed record PlaylistUpdateItemPayload(
-    long PlaylistId, long ItemId, string? Title, string? Note, bool? ClearOnActivate, string? BibleAbbreviation, int ExpectedRevision);
+    long PlaylistId, long ItemId, string? Title, string? Note, bool? ClearOnActivate, string? BibleAbbreviation, int ExpectedRevision, string? StartMode = null, string? OnEnd = null, bool? Loop = null);
 
 /// <summary><c>playlist.duplicate</c>: copia con otro nombre y fecha. Los elementos faltantes no se copian (el resultado dice cuántos).</summary>
 public sealed record PlaylistDuplicatePayload(long Id, string Name, string? ServiceDate);

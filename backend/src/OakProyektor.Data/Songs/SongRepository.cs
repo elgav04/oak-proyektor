@@ -160,7 +160,7 @@ public sealed class SongRepository(
             // Las secciones que siguen existiendo se actualizan EN SU SITIO (conservan su id); las que se borraron después de la copia se vuelven a crear.
             var existing = (await connection.QueryAsync<long>(new CommandDefinition("SELECT Id FROM SongSections WHERE SongId = @songId", new { songId }, transaction, cancellationToken: cancellationToken)).ConfigureAwait(false)).ToHashSet();
             var request = new SongSaveRequest(songId, expectedRevision, snapshot.Title, snapshot.Author, snapshot.Copyright, snapshot.CcliNumber, snapshot.Notes,
-                snapshot.Background is { } b ? new SongBackground(b.Kind, b.Path, b.Color, b.Muted) : null,
+                snapshot.Background is { } b ? new SongBackground(b.Kind, b.Path, b.Color, b.Muted, b.MediaId) : null,
                 [.. snapshot.Sections.Select(s => new SongSectionInput(existing.Contains(s.Id) ? s.Id : null, s.Label, s.Kind, s.Text))],
                 snapshot.Arrangement, SongSaveReason.Restore);
 
@@ -214,8 +214,8 @@ public sealed class SongRepository(
         var now = Now();
         var id = await c.ExecuteScalarAsync<long>(Write(
             """
-            INSERT INTO Songs (Title, Author, Copyright, CcliNumber, Notes, UpdatedAt, BackgroundKind, BackgroundPath, BackgroundColor, BackgroundMuted)
-            VALUES (@Title, @Author, @Copyright, @Ccli, @Notes, @now, @BgKind, @BgPath, @BgColor, @BgMuted);
+            INSERT INTO Songs (Title, Author, Copyright, CcliNumber, Notes, UpdatedAt, BackgroundKind, BackgroundPath, BackgroundColor, BackgroundMuted, BackgroundMediaId)
+            VALUES (@Title, @Author, @Copyright, @Ccli, @Notes, @now, @BgKind, @BgPath, @BgColor, @BgMuted, (SELECT Id FROM MediaItems WHERE Id = @BgMediaId));
             SELECT last_insert_rowid();
             """, MetadataParameters(p, now), tx, ct)).ConfigureAwait(false);
         var arrangementId = await c.ExecuteScalarAsync<long>(Write(
@@ -283,9 +283,10 @@ public sealed class SongRepository(
             """
             UPDATE Songs SET Title = @Title, Author = @Author, Copyright = @Copyright, CcliNumber = @Ccli, Notes = @Notes, UpdatedAt = @now,
                              BackgroundKind = @BgKind, BackgroundPath = @BgPath, BackgroundColor = @BgColor, BackgroundMuted = @BgMuted,
+                             BackgroundMediaId = (SELECT Id FROM MediaItems WHERE Id = @BgMediaId),
                              Revision = Revision + 1
             WHERE Id = @id AND Revision = @expected
-            """, new { id, expected, p.Title, p.Author, p.Copyright, p.Ccli, p.Notes, now = Now(), p.BgKind, p.BgPath, p.BgColor, p.BgMuted }, tx, ct)).ConfigureAwait(false);
+            """, new { id, expected, p.Title, p.Author, p.Copyright, p.Ccli, p.Notes, now = Now(), p.BgKind, p.BgPath, p.BgColor, p.BgMuted, p.BgMediaId }, tx, ct)).ConfigureAwait(false);   // un fondo de la biblioteca que ya no existe queda sin fondo (la subconsulta da NULL)
         if (changed == 0) throw new SongException(SongErrorCodes.Conflict, "La canción cambió mientras la editabas. Vuelve a abrirla para ver la versión actual.");
 
         // 6) Solo se conservan las últimas copias previas.
@@ -324,11 +325,11 @@ public sealed class SongRepository(
 
     private sealed record Prepared(
         string Title, string? Author, string? Copyright, string? Ccli, string? Notes,
-        string? BgKind, string? BgPath, string? BgColor, bool BgMuted,
+        string? BgKind, string? BgPath, string? BgColor, bool BgMuted, long? BgMediaId,
         IReadOnlyList<(long? Id, ParsedSection Section)> Sections, IReadOnlyList<int> Arrangement);
 
     private static object MetadataParameters(Prepared p, string now) =>
-        new { p.Title, p.Author, p.Copyright, p.Ccli, p.Notes, now, p.BgKind, p.BgPath, p.BgColor, p.BgMuted };
+        new { p.Title, p.Author, p.Copyright, p.Ccli, p.Notes, now, p.BgKind, p.BgPath, p.BgColor, p.BgMuted, p.BgMediaId };
 
     /// <summary>Normaliza y valida ANTES de abrir la BD. Un problema es <c>song.invalidRequest</c> (o <c>tooManySections</c> / <c>textTooLarge</c>) y no toca nada. Sin letra en los mensajes.</summary>
     private static Prepared Prepare(SongSaveRequest request)
@@ -360,7 +361,8 @@ public sealed class SongRepository(
 
         var bg = request.Background;
         return new Prepared(title, author, copyright, ccli, notes,
-            bg?.Kind, bg?.Kind == "color" ? null : bg?.Path.NullIfBlank(), bg?.Color, bg?.Muted ?? true,
+            // Un fondo de la biblioteca (kind «media») no usa las columnas por ruta (su CHECK no admite «media»): vive en BackgroundMediaId.
+            bg?.Kind == "media" ? null : bg?.Kind, bg?.Kind is "color" or "media" ? null : bg?.Path.NullIfBlank(), bg?.Kind == "media" ? null : bg?.Color, bg?.Kind == "media" || (bg?.Muted ?? true), bg?.Kind == "media" ? bg.MediaId : null,
             sections, request.Arrangement);
     }
 
@@ -373,7 +375,7 @@ public sealed class SongRepository(
         var row = await c.QuerySingleOrDefaultAsync<SongRow>(new CommandDefinition(
             """
             SELECT Id, Title, Author, Copyright, CcliNumber, Notes, Revision, CreatedAt, COALESCE(UpdatedAt, CreatedAt) AS UpdatedAt,
-                   BackgroundKind, BackgroundPath, BackgroundColor, BackgroundMuted
+                   BackgroundKind, BackgroundPath, BackgroundColor, BackgroundMuted, BackgroundMediaId
             FROM Songs WHERE Id = @id
             """, new { id }, tx, cancellationToken: ct)).ConfigureAwait(false);
         if (row is null) return null;
@@ -394,7 +396,8 @@ public sealed class SongRepository(
 
         var lists = await ListsUsingAsync(c, tx, id, ct).ConfigureAwait(false);
 
-        var background = row.BackgroundKind is { } kind ? new SongBackground(kind, row.BackgroundPath, row.BackgroundColor, row.BackgroundMuted != 0) : null;
+        var background = row.BackgroundMediaId is { } mediaId ? new SongBackground("media", null, null, true, mediaId)
+            : row.BackgroundKind is { } kind ? new SongBackground(kind, row.BackgroundPath, row.BackgroundColor, row.BackgroundMuted != 0) : null;
         return new SongDetail(row.Id, row.Title, row.Author, row.Copyright, row.CcliNumber, row.Notes, (int)row.Revision,
             ParseDate(row.CreatedAt), ParseDate(row.UpdatedAt), background, sections, arrangement, lists.Count, lists);
     }
@@ -452,7 +455,7 @@ public sealed class SongRepository(
 
     // Dapper devuelve INTEGER como Int64 (ver CLAUDE.md): los DTO de lectura usan long.
     private sealed record SongRow(long Id, string Title, string? Author, string? Copyright, string? CcliNumber, string? Notes, long Revision, string CreatedAt, string UpdatedAt,
-        string? BackgroundKind, string? BackgroundPath, string? BackgroundColor, long BackgroundMuted);
+        string? BackgroundKind, string? BackgroundPath, string? BackgroundColor, long BackgroundMuted, long? BackgroundMediaId);
     private sealed record SectionRow(long Id, string Kind, string Label, string Text);
     private sealed record SummaryRow(long Id, string Title, string? Author, string UpdatedAt);
     private sealed record RevisionContent(long Id, string Snapshot);
@@ -465,7 +468,7 @@ public sealed class SongRepository(
     private sealed record Snapshot(int V, string Title, string? Author, string? Copyright, string? CcliNumber, string? Notes, SnapshotBackground? Background, List<SnapshotSection> Sections, List<int> Arrangement)
     {
         public static Snapshot Of(SongDetail d) => new(1, d.Title, d.Author, d.Copyright, d.CcliNumber, d.Notes,
-            d.Background is { } b ? new SnapshotBackground(b.Kind, b.Path, b.Color, b.Muted) : null,
+            d.Background is { } b ? new SnapshotBackground(b.Kind, b.Path, b.Color, b.Muted, b.MediaId) : null,
             [.. d.Sections.Select(s => new SnapshotSection(s.Id, s.Kind, s.Label, s.Text))], [.. d.Arrangement]);
     }
 
@@ -483,7 +486,7 @@ public sealed class SongRepository(
     private static string ContentKey(Snapshot s) => JsonSerializer.Serialize(s with { Sections = [.. s.Sections.Select(x => x with { Id = 0 })] }, SnapshotJson);
 
     private sealed record SnapshotSection(long Id, string Kind, string Label, string Text);
-    private sealed record SnapshotBackground(string Kind, string? Path, string? Color, bool Muted);
+    private sealed record SnapshotBackground(string Kind, string? Path, string? Color, bool Muted, long? MediaId = null);
 }
 
 internal static class SongStringExtensions

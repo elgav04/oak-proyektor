@@ -103,6 +103,8 @@ public static class IpcTypes
     public const string MediaReportProgress = "media.reportProgress";
     public const string MediaProgress = "media.progress";
     public const string MediaPlaybackFailed = "media.playbackFailed";
+    /// <summary>v19: un medio activado desde una lista terminó con «seguir con el siguiente» (<c>NEXT</c>): se lo dice al PANEL, que es quien sabe seguir. Con el panel congelado nadie lo recoge y el medio se queda.</summary>
+    public const string MediaEnded = "media.ended";
     public const string AudioGetState = "audio.getState";
     public const string AudioSetDevice = "audio.setDevice";
     public const string AudioSetMasterVolume = "audio.setMasterVolume";
@@ -272,6 +274,7 @@ public static class IpcCatalog
         new(IpcTypes.MediaReportProgress, IpcKind.Command),
         new(IpcTypes.MediaProgress, IpcKind.Event),
         new(IpcTypes.MediaPlaybackFailed, IpcKind.Event),
+        new(IpcTypes.MediaEnded, IpcKind.Event),
         new(IpcTypes.AudioGetState, IpcKind.Query),
         new(IpcTypes.AudioGetState, IpcKind.Reply),
         new(IpcTypes.AudioSetDevice, IpcKind.Command),

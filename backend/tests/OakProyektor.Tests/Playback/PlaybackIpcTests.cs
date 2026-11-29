@@ -111,6 +111,27 @@ public sealed class PlaybackIpcTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_medium_activated_from_a_list_carries_its_origin_and_NEXT_is_only_valid_with_one()
+    {
+        var video = await SeedAsync("testimonio");
+        var track = await SeedAsync("musica", MediaItemKind.Audio, ".mp3");
+        var origin = new SlideOrigin(4, 9, SlideOrigin.Media, 0);
+
+        Assert.Null(await CommandErrorAsync(IpcTypes.MediaPlay, Play(video.Id) with { OnEnd = ForegroundEndAction.Next, Origin = origin }));
+        Assert.Equal((origin, ForegroundEndAction.Next), (_output.ForegroundRequests[0].Origin, _output.ForegroundRequests[0].OnEnd));
+        Assert.Null(await CommandErrorAsync(IpcTypes.MediaPlay, Play(track.Id) with { OnEnd = ForegroundEndAction.Next, Origin = origin }));
+        Assert.Equal((origin, true), (_audio.Origins[0].Origin, _audio.Origins[0].NextOnEnd));
+        Assert.Null(await CommandErrorAsync(IpcTypes.MediaPlay, Play(track.Id) with { OnEnd = ForegroundEndAction.Stay, Origin = origin }));
+        Assert.False(_audio.Origins[1].NextOnEnd);   // quedarse y volver no avisan al panel
+
+        var before = (_output.ForegroundRequests.Count, _audio.Calls.Count);
+        Assert.Equal(ForegroundErrorCodes.InvalidRequest, await CommandErrorAsync(IpcTypes.MediaPlay, Play(video.Id) with { OnEnd = ForegroundEndAction.Next }));   // «seguir» sin lista no tiene a quién avisar
+        Assert.Equal(ForegroundErrorCodes.InvalidRequest, await CommandErrorAsync(IpcTypes.MediaPlay, Play(video.Id) with { Origin = origin with { ItemType = SlideOrigin.Song } }));
+        Assert.Equal(ForegroundErrorCodes.InvalidRequest, await CommandErrorAsync(IpcTypes.MediaPlay, Play(video.Id) with { Origin = origin with { ItemId = 0 } }));
+        Assert.Equal(before, (_output.ForegroundRequests.Count, _audio.Calls.Count));   // lo rechazado no llegó a la salida ni al motor
+    }
+
+    [Fact]
     public async Task A_video_starts_by_default_and_an_audio_track_is_loaded_READY_in_pause_by_default()
     {
         var video = await SeedAsync("video");
@@ -262,7 +283,7 @@ public sealed class PlaybackIpcTests : IAsyncLifetime
     private sealed class ThrowingAudioService : IAudioService
     {
         public OakProyektor.Ipc.Messages.AudioStatePayload GetState() => throw new InvalidOperationException();
-        public void PlayTrack(long mediaId, string path, long durationMs, bool loop, bool startPlaying, int volumePct, int? fadeInMs, long order) => throw new InvalidOperationException();
+        public void PlayTrack(long mediaId, string path, long durationMs, bool loop, bool startPlaying, int volumePct, int? fadeInMs, long order, OakProyektor.Core.Output.SlideOrigin? origin = null, bool nextOnEnd = false) => throw new InvalidOperationException();
         public void PauseTrack(long order) => throw new InvalidOperationException();
         public void ResumeTrack(long order) => throw new InvalidOperationException();
         public void SeekTrack(long positionMs) => throw new InvalidOperationException();

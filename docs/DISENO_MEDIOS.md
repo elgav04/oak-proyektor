@@ -1,6 +1,6 @@
 # Diseño del módulo de audio y medios (propuesta; sin código todavía)
 
-Estado: **APROBADO con decisiones (2026-11-26; ver «Decisiones aprobadas»).** Prompt 1 (biblioteca) hecho; prompt 2 (reproducción y audio) en implementación; prompt 3 pendiente. Reglas del repo que aplican: ningún medio de terceros en el repositorio, los tests, el instalador ni la documentación (el material de prueba se GENERA: bytes sintéticos en los tests y `MediaRecorder` dentro de la propia salida en las pruebas reales); los registros llevan solo ids y conteos (nunca nombres de archivo ni rutas del operador). Este documento NO toca la política de monitores, la pausa ni los atajos globales existentes: propone un atajo global nuevo (§6) y una reacción a la pausa que solo LEE el estado (§3.4), con el mismo patrón que ya usan las alertas.
+Estado: **APROBADO con decisiones (2026-11-26; ver «Decisiones aprobadas»).** Prompt 1 (biblioteca), prompt 2 (reproducción y audio) y prompt 3 (listas con medios, fondo por canción, ajuste de pausar el fondo y resistencia) HECHOS: ver «Estado del prompt 3» al final. Reglas del repo que aplican: ningún medio de terceros en el repositorio, los tests, el instalador ni la documentación (el material de prueba se GENERA: bytes sintéticos en los tests y `MediaRecorder` dentro de la propia salida en las pruebas reales); los registros llevan solo ids y conteos (nunca nombres de archivo ni rutas del operador). Este documento NO toca la política de monitores, la pausa ni los atajos globales existentes: propone un atajo global nuevo (§6) y una reacción a la pausa que solo LEE el estado (§3.4), con el mismo patrón que ya usan las alertas.
 
 Objetivo: usar en un culto (a) videos de fondo, (b) videos con audio en primer plano, (c) pistas de audio sueltas y (d) imágenes, **sin depender de un USB ni de un disco de red durante el culto**, con control claro desde el panel y con una forma de callar todo al instante aunque el panel esté congelado.
 
@@ -364,3 +364,12 @@ Desviaciones respecto al diseño:
 - El volumen maestro por defecto es 50 % (el primer arranque nunca suena fuerte).
 
 Pendiente para el prompt 3: tipo `MEDIA` en las listas, `StartMode`/`OnEnd`/`Loop`, `media.ended { next }`, `Songs.BackgroundMediaId`.
+## Estado del prompt 3 (listas, fondo por canción, ajuste del fondo y resistencia; protocolo v19, migración 14; 2026-11-29)
+
+Hecho tal como se describe en `CLAUDE.md` («Listas con medios, fondo de canción, ajuste del fondo y resistencia»). Resumen de lo que difiere de lo planeado arriba:
+
+- **A (higiene del panel)**: la tarea larga de `media-library-test.ps1` (113–121 ms) era la codificación JPEG de la miniatura en el hilo principal (`toDataURL`); ahora `toBlob` + `FileReader` con un canvas por CPU (0–64 ms). Causa, método (observador `long-animation-frame`) y cifras antes/después en `CLAUDE.md`.
+- **B (ajuste)**: `audio.pauseBackgroundUnderVideo`, apagado por defecto; la decisión la toma el backend al cargar el video (`ForegroundMedia.pauseBackground`, solo con `backdrop = black`) y la ejecuta la salida (`BackgroundEngine.setSuspended`), sin reiniciar el fondo. Sustituye a la pregunta abierta de §3.2 / §9: el ajuste existe, pero **sigue sin decidirse por defecto** hasta verlo en el proyector real.
+- **§5 (listas)**: tal cual (migración 14, `MEDIA`, `StartMode`/`OnEnd`/`Loop`, activo derivado del `origin`, `NEXT` lo decide el panel). Diferencias: `MediaOnEnd` se guarda explícito (no «nulo = el de los ajustes»); `media.ended` solo existe para `NEXT`; un medio con el archivo desaparecido o sin soporte se marca faltante en el DTO (con `mediaProblem`) aunque su fila siga en la biblioteca; un video de la lista que quedó en pantalla se quita al activar otra cosa de la misma lista.
+- **Fondo por canción**: `kind = "media"` + `Songs.BackgroundMediaId` (el fondo por ruta sigue funcionando); un medio que es fondo de una canción no se puede borrar.
+- **Resistencia**: `tools\media-soak-test.ps1` (CSV de memoria del proceso y de los navegadores, ruta de audio y contadores). Una pasada corta destapó un fallo real de «seguir» (corregido); la de 60 minutos hay que ejecutarla.

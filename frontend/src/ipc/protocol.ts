@@ -152,6 +152,7 @@ export const MESSAGE_CATALOG = [
   { type: "media.reportProgress", kind: "command" },
   { type: "media.progress", kind: "event" },
   { type: "media.playbackFailed", kind: "event" },
+  { type: "media.ended", kind: "event" },
   { type: "audio.getState", kind: "query" },
   { type: "audio.getState", kind: "reply" },
   { type: "audio.setDevice", kind: "command" },
@@ -237,7 +238,7 @@ export interface TextTheme {
   minFontSize: number;
 }
 
-/** De dónde viene un slide proyectado desde una lista de culto: SOLO ids y números, nunca texto. `itemType`: "song" | "passage"; `position` = diapositiva o página dentro del elemento (desde 0). */
+/** De dónde viene un slide proyectado desde una lista de culto: SOLO ids y números, nunca texto. `itemType`: "song" | "passage" | "media" (v19); `position` = diapositiva o página dentro del elemento (desde 0). */
 export interface SlideOrigin {
   playlistId: number;
   itemId: number;
@@ -308,8 +309,11 @@ export type ForegroundPhase = (typeof FOREGROUND_PHASES)[number];
 export const FOREGROUND_BACKDROPS = ["black", "background"] as const;
 export type ForegroundBackdrop = (typeof FOREGROUND_BACKDROPS)[number];
 
-/** Qué hace la salida al terminar el video: `back` = sale con fundido y se descubre lo de debajo; `stay` = queda en pausa en su último fotograma. */
-export const FOREGROUND_END_ACTIONS = ["back", "stay"] as const;
+/**
+ * Qué hace la salida al terminar el video: `back` = sale con fundido y se descubre lo de debajo; `stay` = queda en pausa en su último fotograma; `next` (v19, solo desde una lista) = como `stay`,
+ * y además el backend avisa al PANEL (`media.ended`) para que siga con el siguiente elemento (con el panel congelado nadie lo recoge y se queda).
+ */
+export const FOREGROUND_END_ACTIONS = ["back", "stay", "next"] as const;
 export type ForegroundEndAction = (typeof FOREGROUND_END_ACTIONS)[number];
 
 /**
@@ -335,6 +339,8 @@ export interface ForegroundMedia {
   onEnd: ForegroundEndAction;
   /** v19: el video lo cubre por completo (`backdrop: black`) y el ajuste «pausar el fondo mientras el video lo cubra» estaba activo al cargarlo: la salida pausa el fondo y lo reanuda sin reiniciarlo. */
   pauseBackground: boolean;
+  /** v19: el elemento de la lista de donde viene (`itemType: "media"`; solo ids), o nulo. La salida lo ignora; el panel deriva de él el elemento activo. */
+  origin?: SlideOrigin | null;
 }
 
 export interface OutputState {
@@ -708,12 +714,16 @@ export interface SongSectionDto {
   text: string;
 }
 
-/** Fondo propio de una canción: `kind` = "image" | "video" | "color". Sin fondo (null) = no se toca el fondo actual de la salida. */
+/**
+ * Fondo propio de una canción: `kind` = "image" | "video" | "color" (por ruta, heredado) | "media" (v19: un video o una imagen de la biblioteca; `mediaId`). Sin fondo (null) = no se toca el fondo
+ * actual de la salida.
+ */
 export interface SongBackgroundDto {
   kind: string;
   path: string | null;
   color: string | null;
   muted: boolean;
+  mediaId: number | null;
 }
 
 /** Una canción de la lista o de una búsqueda; `fragment` (solo en `song.search`) lleva las coincidencias entre « y ». */
@@ -870,7 +880,8 @@ export interface PlaylistGetRequest {
 }
 
 /**
- * Un elemento. `itemType`: "song" | "passage" | "note". `title` es el título ACTUAL de la canción. `resolution` (solo pasajes): "resolved" | "bibleNotInstalled" | "passageNotFound";
+ * Un elemento. `itemType`: "song" | "passage" | "note" | "media" (v19: `mediaKind` "video" | "audio", `startMode` "PLAY" | "READY", `onEnd` "BACK" | "STAY" | "NEXT", `loop`, `mediaProblem` "fileMissing" | "unsupported" | null,
+ * `durationMs`; si el medio se borró, `isMissing` y `mediaId` nulo). `title` es el título ACTUAL de la canción. `resolution` (solo pasajes): "resolved" | "bibleNotInstalled" | "passageNotFound";
  * `offeredBible`: la Biblia por defecto que sí tiene el pasaje (se OFRECE, nunca se aplica sola). `projectable` lo calcula el backend: siguiente/anterior saltan lo que no lo es.
  */
 export interface PlaylistItemDto {
@@ -890,6 +901,13 @@ export interface PlaylistItemDto {
   resolution: string | null;
   offeredBible: string | null;
   projectable: boolean;
+  mediaId: number | null;
+  mediaKind: string | null;
+  startMode: string | null;
+  onEnd: string | null;
+  loop: boolean;
+  mediaProblem: string | null;
+  durationMs: number | null;
 }
 
 export interface PlaylistPayload {
@@ -930,6 +948,11 @@ export interface PlaylistNewItemDto {
   title: string | null;
   note: string | null;
   clearOnActivate: boolean;
+  /** Solo "media": el medio de la biblioteca y sus opciones (nulo = los valores por defecto: un video arranca solo, un audio queda listo; al terminar, volver). */
+  mediaId?: number | null;
+  startMode?: string | null;
+  onEnd?: string | null;
+  loop?: boolean;
 }
 
 /** `position` nulo = al final. No exige revisión (añadir no destruye nada), pero sube la de la lista. */
@@ -961,6 +984,10 @@ export interface PlaylistUpdateItemPayload {
   clearOnActivate: boolean | null;
   bibleAbbreviation: string | null;
   expectedRevision: number;
+  /** Solo un medio: cómo arranca ("PLAY" | "READY"), qué hace al terminar ("BACK" | "STAY" | "NEXT") y si se repite. */
+  startMode?: string | null;
+  onEnd?: string | null;
+  loop?: boolean | null;
 }
 
 export interface PlaylistDuplicatePayload {
@@ -1209,6 +1236,8 @@ export interface MediaPlayPayload {
   fadeOutMs: number | null;
   backdrop: ForegroundBackdrop;
   onEnd: ForegroundEndAction;
+  /** v19: el elemento de la lista de donde viene (`itemType: "media"`; solo ids). `onEnd: "next"` exige origen. */
+  origin?: SlideOrigin | null;
 }
 
 /** `media.pause`, `media.resume` y `media.stop`. */
@@ -1247,6 +1276,13 @@ export interface MediaProgressPayload {
   positionMs: number;
   durationMs: number;
   playing: boolean;
+}
+
+/** Evento `media.ended` (v19): el medio activado desde la lista terminó con «seguir con el siguiente»; el panel decide. Solo ids. */
+export interface MediaEndedPayload {
+  target: PlaybackTarget;
+  mediaId: number;
+  origin: SlideOrigin;
 }
 
 /** Evento `media.playbackFailed`: el video en primer plano no pudo reproducirse y se quitó. El texto lo pone el backend. */
@@ -1290,6 +1326,8 @@ export interface AudioTrackDto {
   volumePct: number;
   errorCode: string | null;
   errorMessage: string | null;
+  /** v19: el elemento de la lista de donde viene (solo ids), o nulo. */
+  origin?: SlideOrigin | null;
 }
 
 /** Último cambio del dispositivo predeterminado de Windows desde que arrancó la aplicación; `at` = ISO 8601 UTC. */
@@ -1412,6 +1450,7 @@ export interface EventPayloads {
   "media.changed": MediaChangedPayload;
   "media.progress": MediaProgressPayload;
   "media.playbackFailed": MediaPlaybackFailedPayload;
+  "media.ended": MediaEndedPayload;
   "audio.stateChanged": AudioStatePayload;
 }
 

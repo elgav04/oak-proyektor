@@ -13,7 +13,7 @@ namespace OakProyektor.Ipc.Messages;
 public sealed record SongSectionDto(long? Id, string Kind, string Label, string Text);
 
 /// <summary>Fondo propio de una canción. <c>Kind</c>: <c>image</c> | <c>video</c> | <c>color</c>. Sin fondo (null) = no se toca el fondo actual de la salida.</summary>
-public sealed record SongBackgroundDto(string Kind, string? Path, string? Color, bool Muted);
+public sealed record SongBackgroundDto(string Kind, string? Path, string? Color, bool Muted, long? MediaId);
 
 /// <summary>Una canción de la lista o de una búsqueda. <c>Fragment</c> (solo en <c>song.search</c>) lleva las coincidencias entre « y ».</summary>
 public sealed record SongSummaryDto(long Id, string Title, string? Author, string UpdatedAt, string? Fragment);

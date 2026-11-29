@@ -30,7 +30,7 @@ internal static class SongIpc
 
     public static SongPayload Map(SongDetail d) =>
         new(d.Id, d.Title, d.Author, d.Copyright, d.CcliNumber, d.Notes, d.Revision, Iso(d.CreatedAt), Iso(d.UpdatedAt),
-            d.Background is { } b ? new SongBackgroundDto(b.Kind, b.Path, b.Color, b.Muted) : null,
+            d.Background is { } b ? new SongBackgroundDto(b.Kind, b.Path, b.Color, b.Muted, b.MediaId) : null,
             [.. d.Sections.Select(s => new SongSectionDto(s.Id, s.Kind, s.Label, s.Text))], d.Arrangement, d.Text, d.UsedInServices, MapLists(d.Lists));
 
     public static IReadOnlyList<PlaylistRefDto> MapLists(IReadOnlyList<PlaylistRef> lists) => [.. lists.Select(l => new PlaylistRefDto(l.Id, l.Name, l.ServiceDate))];
@@ -150,7 +150,7 @@ internal sealed class SongSaveHandler(ISongRepository songs, IOutbox outbox) : I
             _ => throw new IpcException(SongErrorCodes.InvalidRequest, "El motivo del guardado debe ser «save» o «import»."),
         };
         var save = new SongSaveRequest(r.Id, r.ExpectedRevision, r.Title ?? "", r.Author, r.Copyright, r.CcliNumber, r.Notes,
-            r.Background is { } b ? new SongBackground(b.Kind, b.Path, b.Color, b.Muted) : null,
+            r.Background is { } b ? new SongBackground(b.Kind, b.Path, b.Color, b.Muted, b.MediaId) : null,
             [.. (r.Sections ?? []).Select(s => new SongSectionInput(s.Id, s.Label ?? "", s.Kind, s.Text ?? ""))], r.Arrangement ?? [], reason);
         var result = await SongIpc.RunAsync(() => songs.SaveAsync(save, cancellationToken)).ConfigureAwait(false);
         SongIpc.PublishChanged(outbox, request.Id, result.SongId, result.Revision, result.Created ? "created" : "updated", 0);

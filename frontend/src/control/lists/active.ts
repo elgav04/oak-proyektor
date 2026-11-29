@@ -1,4 +1,4 @@
-import type { OutputStateChangedPayload, PlaylistItemDto, PlaylistSummaryDto } from "@/ipc/protocol";
+import type { OutputStateChangedPayload, PlaylistItemDto, PlaylistSummaryDto, SlideOrigin } from "@/ipc/protocol";
 import { visibilityStatus, type LiveStatus } from "../bible/liveStatus";
 
 /**
@@ -6,10 +6,17 @@ import { visibilityStatus, type LiveStatus } from "../bible/liveStatus";
  * dos veces o un panel recargado no lo confunden), qué dice la insignia y cómo se salta entre elementos.
  */
 
-/** El elemento de la lista abierta que está en pantalla y la diapositiva (o página) dentro de él, desde 0. */
+/** El elemento de la lista abierta que está en pantalla y la diapositiva (o página) dentro de él, desde 0. `media` (v19): es un video en primer plano o una pista de audio, con su fase. */
 export interface ActiveItem {
   itemId: number;
   position: number;
+  media?: { target: "foreground" | "track"; phase: string };
+}
+
+/** La pista de audio que viene de una lista (de `audio.stateChanged`): su origen (solo ids) y su fase. */
+export interface TrackOrigin {
+  origin: SlideOrigin;
+  phase: string;
 }
 
 export interface OpenListLike {
@@ -21,18 +28,38 @@ export interface OpenListLike {
  * El elemento activo, a partir del `origin` del slide del estado CONFIRMADO. Nulo si no hay slide, si no viene de una lista, si es de OTRA lista o si el elemento ya no
  * está en la lista abierta (origen de un elemento inexistente o quitado): en esos casos nada de esta pestaña está «en vivo».
  */
-export function activeFromOutput(output: OutputStateChangedPayload | null, list: OpenListLike | null): ActiveItem | null {
+export function activeFromOutput(output: OutputStateChangedPayload | null, list: OpenListLike | null, track: TrackOrigin | null = null): ActiveItem | null {
+  if (!list) return null;
+  const find = (origin: SlideOrigin | null | undefined): number | null => {
+    if (!origin || origin.playlistId !== list.id) return null;
+    const item = list.items.find((i) => i.id === origin.itemId);
+    return item && item.itemType === origin.itemType ? item.id : null;
+  };
+  // Un video en primer plano (que no terminó) manda: está cubriendo la pantalla. Después el texto, después la pista (la música de fondo no le quita el puesto a una canción), y por último un video ya terminado.
+  const fg = output?.state.foreground;
+  const fgId = find(fg?.origin);
+  if (fg && fgId !== null && fg.phase !== "ended") return { itemId: fgId, position: 0, media: { target: "foreground", phase: fg.phase } };
   const origin = output?.state.content.slide?.origin;
-  if (!origin || !list || origin.playlistId !== list.id) return null;
-  const item = list.items.find((i) => i.id === origin.itemId);
-  if (!item || item.itemType !== origin.itemType) return null;
-  return { itemId: item.id, position: origin.position };
+  const slideId = find(origin);
+  if (origin && slideId !== null) return { itemId: slideId, position: origin.position };
+  const trackId = find(track?.origin);
+  if (track && trackId !== null) return { itemId: trackId, position: 0, media: { target: "track", phase: track.phase } };
+  if (fg && fgId !== null) return { itemId: fgId, position: 0, media: { target: "foreground", phase: fg.phase } };
+  return null;
 }
 
 /** EN VIVO si el elemento activo se ve (ventana abierta, sin pausa, modo Live); «OCULTO · …» con el motivo si no; LISTO si nada de la lista está en pantalla. */
 export function listLiveStatus(output: OutputStateChangedPayload | null, active: ActiveItem | null): LiveStatus {
   if (!output || !active) return { kind: "ready" };
-  return visibilityStatus(output);
+  const media = active.media;
+  if (media?.target === "track") {
+    // Una pista no depende de la pantalla: ni Negro ni la pausa de la salida la cortan.
+    if (media.phase === "playing") return { kind: "live" };
+    return { kind: "hidden", why: media.phase === "paused" ? "En pausa" : media.phase === "ended" ? "Terminó" : media.phase === "deviceLost" ? "Dispositivo desconectado" : "Con un problema" };
+  }
+  const visible = visibilityStatus(output);
+  if (media?.target === "foreground" && visible.kind === "live" && media.phase !== "playing") return { kind: "hidden", why: media.phase === "ended" ? "Terminó" : "En pausa" };
+  return visible;
 }
 
 /** Texto de la insignia. */
@@ -40,11 +67,16 @@ export function badgeText(status: LiveStatus): string {
   return status.kind === "live" ? "EN VIVO" : status.kind === "hidden" ? `OCULTO · ${status.why}` : "LISTO";
 }
 
-type Steppable = Pick<PlaylistItemDto, "id" | "itemType" | "title" | "isMissing" | "projectable">;
+type Steppable = Pick<PlaylistItemDto, "id" | "itemType" | "title" | "isMissing" | "projectable"> & { mediaProblem?: string | null };
 
 /** Por qué un elemento NO se proyecta, o null si se proyecta. Es lo que se avisa al saltarlo. */
 export function whyNotProjectable(item: Steppable): string | null {
   if (item.projectable) return null;
+  if (item.itemType === "media") {
+    if (item.mediaProblem === "fileMissing") return `El archivo de «${item.title}» ya no está en la biblioteca (usa «Verificar biblioteca»)`;
+    if (item.mediaProblem === "unsupported") return `Este equipo no puede reproducir «${item.title}»`;
+    return `Falta el medio «${item.title}» (se borró de la biblioteca)`;
+  }
   if (item.isMissing) return `Falta la canción «${item.title}»`;
   if (item.itemType === "passage") return `No se puede proyectar el pasaje «${item.title}» (Biblia no instalada o sin ese pasaje)`;
   return null;   // una nota no se proyecta: se pasa de largo sin avisar

@@ -51,8 +51,8 @@ public sealed class SongMigrationTests : IDisposable
 
         var result = await _db.Initializer.InitializeAsync(CancellationToken.None);
 
-        Assert.Equal((8, 13), (result.FromVersion, result.ToVersion));
-        Assert.Equal([9, 10, 11, 12, 13], result.Applied);
+        Assert.Equal((8, 14), (result.FromVersion, result.ToVersion));
+        Assert.Equal([9, 10, 11, 12, 13, 14], result.Applied);
         Assert.NotNull(result.BackupPath);   // la copia previa a migrar, que ya existía
         await using var d = await _db.OpenAsync();
         var sections = (await d.QueryAsync<(long SongId, long Position, string Kind, string Label, string Text)>(
@@ -91,7 +91,7 @@ public sealed class SongMigrationTests : IDisposable
         Assert.Equal((usedInService, 0L), (item.SongId, item.IsMissing));
         Assert.Empty(await d.QueryAsync("PRAGMA foreign_key_check"));
         Assert.Equal(1L, await d.ExecuteScalarAsync<long>("PRAGMA foreign_keys"));
-        Assert.Equal(13L, await d.ExecuteScalarAsync<long>("PRAGMA user_version"));
+        Assert.Equal(14L, await d.ExecuteScalarAsync<long>("PRAGMA user_version"));
     }
 
     [Fact]
@@ -225,19 +225,28 @@ public sealed class SongMigrationTests : IDisposable
     public async Task The_repair_is_part_of_the_migration_transaction_and_a_database_with_valid_songs_is_untouched()
     {
         // Una BD que ya estaba en la versión 9 con canciones guardadas por el editor: la migración 10 no cambia nada de ellas.
-        long id;
+        // Se escribe con SQL a mano en el esquema 9: el repositorio de HOY ya usa columnas de migraciones posteriores (p. ej. el fondo de la biblioteca, 14) y no puede correr sobre una base vieja.
+        const string dump = "SELECT s.Revision, sec.Position, sec.Kind, sec.Label, sec.Text, (SELECT group_concat(i.SectionId || '@' || i.Position) FROM SongArrangementItems i JOIN SongArrangements a ON a.Id = i.ArrangementId WHERE a.SongId = s.Id) FROM Songs s JOIN SongSections sec ON sec.SongId = s.Id ORDER BY sec.Position";
+        async Task<List<string>> DumpAsync(Microsoft.Data.Sqlite.SqliteConnection c) =>
+            [.. (await Dapper.SqlMapper.QueryAsync(c, dump)).Select(r => string.Join("|", ((IDictionary<string, object>)r).Values))];
+        List<string> before;
         await using (var c = await OpenVersion8Async())
+        {
             await new MigrationRunner([.. Embedded.Take(9)], _db.Options, NullLogger<MigrationRunner>.Instance).RunAsync(c, CancellationToken.None);
-        var repo = new SongRepository(_db.Connections, new AlwaysReady());
-        id = (await repo.SaveAsync(new OakProyektor.Core.Songs.SongSaveRequest(null, null, "Valida", null, null, null, null, null,
-            [new(null, "Verso 1", null, "uno\n\ndos"), new(null, "Coro", null, "coro")], [0, 1, 1]), CancellationToken.None)).SongId;
-        var before = (await repo.GetAsync(id, CancellationToken.None))!;
+            var songId = await Dapper.SqlMapper.ExecuteScalarAsync<long>(c, "INSERT INTO Songs (Title) VALUES ('Valida'); SELECT last_insert_rowid();");
+            var s1 = await Dapper.SqlMapper.ExecuteScalarAsync<long>(c, "INSERT INTO SongSections (SongId, Position, Kind, Label, Text) VALUES (@songId, 0, 'verse', 'Verso 1', 'uno'||char(10)||char(10)||'dos'); SELECT last_insert_rowid();", new { songId });
+            var s2 = await Dapper.SqlMapper.ExecuteScalarAsync<long>(c, "INSERT INTO SongSections (SongId, Position, Kind, Label, Text) VALUES (@songId, 1, 'chorus', 'Coro', 'coro'); SELECT last_insert_rowid();", new { songId });
+            var arr = await Dapper.SqlMapper.ExecuteScalarAsync<long>(c, "INSERT INTO SongArrangements (SongId, Name, IsDefault) VALUES (@songId, 'Principal', 1); SELECT last_insert_rowid();", new { songId });
+            var position = 0;
+            foreach (var section in new[] { s1, s2, s2 })
+                await Dapper.SqlMapper.ExecuteAsync(c, "INSERT INTO SongArrangementItems (ArrangementId, Position, SectionId) VALUES (@arr, @p, @section)", new { arr, p = position++, section });
+            before = await DumpAsync(c);
+        }
+        Assert.Equal(2, before.Count);
 
         var result = await _db.Initializer.InitializeAsync(CancellationToken.None);
 
-        Assert.Equal([10, 11, 12, 13], result.Applied);
-        var after = (await repo.GetAsync(id, CancellationToken.None))!;
-        Assert.Equal(before.Sections, after.Sections);
-        Assert.Equal(before.Arrangement, after.Arrangement);
-        Assert.Equal(before.Revision, after.Revision);
+        Assert.Equal([10, 11, 12, 13, 14], result.Applied);
+        await using var d = await _db.OpenAsync();
+        Assert.Equal(before, await DumpAsync(d));   // secciones, orden y revisión: idénticos
     }}

@@ -81,7 +81,8 @@ public static class PlaylistResolutions
 public sealed record PlaylistItemDetail(
     long Id, int Position, string ItemType, string Title, bool IsMissing, long? SongId,
     int? BookNumber, int? Chapter, int? VerseStart, int? VerseEnd, string? BibleAbbreviation,
-    string? Note, bool ClearOnActivate, string? Resolution, string? OfferedBible, bool Projectable);
+    string? Note, bool ClearOnActivate, string? Resolution, string? OfferedBible, bool Projectable,
+    long? MediaId = null, string? MediaKind = null, string? StartMode = null, string? OnEnd = null, bool Loop = false, string? MediaProblem = null, long? DurationMs = null);
 
 public sealed record PlaylistDetail(
     long Id, string Name, string? ServiceDate, string Notes, int Revision, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
@@ -93,10 +94,37 @@ public sealed record PlaylistDetail(
 /// </summary>
 public sealed record PlaylistItemInput(
     string ItemType, long? SongId, int? BookNumber, int? Chapter, int? VerseStart, int? VerseEnd, string? BibleAbbreviation,
-    string? Title, string? Note, bool ClearOnActivate);
+    string? Title, string? Note, bool ClearOnActivate,
+    long? MediaId = null, string? StartMode = null, string? OnEnd = null, bool Loop = false);
 
-/// <summary>Cambios de un elemento (todo opcional: lo que no viene no se toca). Solo notas y la Biblia preferida de un pasaje se pueden cambiar.</summary>
-public sealed record PlaylistItemUpdate(string? Title, string? Note, bool? ClearOnActivate, string? BibleAbbreviation);
+/// <summary>Cambios de un elemento (todo opcional: lo que no viene no se toca). Solo notas, la Biblia preferida de un pasaje y las opciones de un medio se pueden cambiar.</summary>
+public sealed record PlaylistItemUpdate(string? Title, string? Note, bool? ClearOnActivate, string? BibleAbbreviation, string? StartMode = null, string? OnEnd = null, bool? Loop = null);
+
+/// <summary>
+/// Opciones de un elemento de medio (v19). <c>StartMode</c>: <c>PLAY</c> arranca solo al activarlo, <c>READY</c> lo deja cargado en pausa esperando ▶. <c>OnEnd</c>: <c>BACK</c> vuelve a lo anterior,
+/// <c>STAY</c> se queda, <c>NEXT</c> sigue con el siguiente elemento (lo decide el PANEL; con el panel congelado se queda). Por defecto un video arranca solo y un audio queda listo (un
+/// sonido no pedido en plena oración es el peor error posible).
+/// </summary>
+public static class PlaylistMediaOptions
+{
+    public const string Play = "PLAY";
+    public const string Ready = "READY";
+    public const string Back = "BACK";
+    public const string Stay = "STAY";
+    public const string Next = "NEXT";
+
+    public static string DefaultStartMode(bool isVideo) => isVideo ? Play : Ready;
+    public static bool IsStartMode(string? value) => value is Play or Ready;
+    public static bool IsOnEnd(string? value) => value is Back or Stay or Next;
+
+    /// <summary>Qué le pasa a un medio de la biblioteca que no se puede reproducir ahora (código estable) o nulo si está bien: <c>fileMissing</c> (el archivo desapareció) o <c>unsupported</c>.</summary>
+    public static string? ProblemOf(string? mediaStatus) => mediaStatus switch
+    {
+        "MISSING" => "fileMissing",
+        "UNSUPPORTED" => "unsupported",
+        _ => null,
+    };
+}
 
 /// <summary><c>Changed</c> = false: la petición no cambiaba nada (no se subió la revisión ni se avisa a nadie).</summary>
 public sealed record PlaylistWriteResult(long PlaylistId, int Revision, long? ItemId, bool Changed = true);
@@ -172,10 +200,11 @@ public static class PlaylistRules
 /// </summary>
 public static class PlaylistNavigation
 {
-    /// <summary>Un elemento se proyecta si es una canción que existe o un pasaje resuelto. Notas, presentaciones y faltantes no.</summary>
-    public static bool IsProjectable(string itemType, bool isMissing, string? resolution) => itemType switch
+    /// <summary>Un elemento se proyecta si es una canción que existe, un pasaje resuelto o un medio que existe y se puede reproducir. Notas, presentaciones y faltantes no.</summary>
+    public static bool IsProjectable(string itemType, bool isMissing, string? resolution, string? mediaProblem = null) => itemType switch
     {
         PlaylistItemTypes.Song => !isMissing,
+        PlaylistItemTypes.Media => !isMissing && mediaProblem is null,
         PlaylistItemTypes.Passage => resolution == PlaylistResolutions.Resolved,
         _ => false,
     };

@@ -47,7 +47,7 @@ public sealed class PassageMigrationTests : IDisposable
         var result = await _db.Initializer.InitializeAsync(CancellationToken.None);
 
         Assert.Equal((3, OakProyektor.Data.DatabaseInitializer.LatestSchemaVersion), (result.FromVersion, result.ToVersion));
-        Assert.Equal([4, 5, 6, 7, 8, 9, 10, 11, 12, 13], result.Applied); 
+        Assert.Equal([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14], result.Applied); 
         Assert.NotNull(result.BackupPath);
         await using var c = await _db.OpenAsync();
         var rows = (await c.QueryAsync<(long Id, long SequenceIndex, string ItemType, string Title, long? SongId, long? BookNumber, long? Chapter, long? VerseStart, long? VerseEnd, string? Abbr, long IsMissing)>(
@@ -65,7 +65,7 @@ public sealed class PassageMigrationTests : IDisposable
         Assert.Equal((long)OakProyektor.Data.DatabaseInitializer.LatestSchemaVersion, await c.ExecuteScalarAsync<long>("PRAGMA user_version"));
         // Índices y triggers que el DROP se llevó: recreados.
         Assert.Equal(["PlaylistItems_bi", "PlaylistItems_bu"], await c.QueryAsync<string>("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'PlaylistItems' ORDER BY name"));
-        Assert.Equal(["IX_PlaylistItems_PlaylistId_SequenceIndex", "IX_PlaylistItems_PresentationId", "IX_PlaylistItems_SongId"],
+        Assert.Equal(["IX_PlaylistItems_MediaId", "IX_PlaylistItems_PlaylistId_SequenceIndex", "IX_PlaylistItems_PresentationId", "IX_PlaylistItems_SongId"],
                      await c.QueryAsync<string>("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'PlaylistItems' AND name LIKE 'IX_%' ORDER BY name"));
         // Y los pasajes convertidos se resuelven contra la Biblia instalada.
         var resolved = await PassageResolver.ResolvePlaylistAsync(c, playlistId, null, CancellationToken.None);

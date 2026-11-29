@@ -495,8 +495,8 @@ public sealed class MediaLibraryTests : IAsyncLifetime
 
         var result = await fresh.Initializer.InitializeAsync(CancellationToken.None);
 
-        Assert.Equal((12, 13), (result.FromVersion, result.ToVersion));
-        Assert.Equal([13], result.Applied);
+        Assert.Equal((12, 14), (result.FromVersion, result.ToVersion));
+        Assert.Equal([13, 14], result.Applied);
         Assert.NotNull(result.BackupPath);                        // la copia previa que ya existe se hace antes de aplicar la 13
         Assert.True(File.Exists(result.BackupPath));
         await using var d = await fresh.OpenAsync();

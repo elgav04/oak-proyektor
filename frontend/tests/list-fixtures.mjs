@@ -37,6 +37,10 @@ export function createListBackend(options = {}) {
     output: null,
     master: "live",
     window: { isOpen: true, isPaused: false },
+    /** v19: la biblioteca (id → { kind, name }), el video en primer plano y la pista de audio que confirmaría el backend. */
+    library: new Map(),
+    foreground: null,
+    track: null,
   };
 
   const envelope = (kind, type, payload, id = crypto.randomUUID()) => JSON.stringify({ v: V, id, kind, type, payload });
@@ -60,7 +64,10 @@ export function createListBackend(options = {}) {
     });
   };
 
-  /** Una lista con elementos: `{ song: id }`, `{ passage: [book, chapter, start, end?, bible] }` o `{ note: "título", text?, clear? }`. */
+  /** Un medio de la biblioteca (video o audio). */
+  const addMedia = (id, kind, name) => { state.library.set(id, { kind, name }); return id; };
+
+  /** Una lista con elementos: `{ song: id }`, `{ passage: [book, chapter, start, end?, bible] }`, `{ note: "título", text?, clear? }` o `{ media: id, startMode?, onEnd?, loop?, problem? }` (v19). */
   const addList = ({ name, date = null, items = [] }) => {
     const list = { id: nextListId++, name, serviceDate: date, notes: "", revision: 1, createdAt: "2026-11-25T10:00:00.000Z", updatedAt: "2026-11-25T10:00:00.000Z", items: [] };
     lists.set(list.id, list);
@@ -69,21 +76,25 @@ export function createListBackend(options = {}) {
   };
   const addItem = (listId, spec) => {
     const list = lists.get(listId);
-    const base = { id: nextItemId++, position: list.items.length, songId: null, bookNumber: null, chapter: null, verseStart: null, verseEnd: null, bibleAbbreviation: null, note: null, clearOnActivate: false, resolution: null, offeredBible: null, isMissing: false };
+    const base = { id: nextItemId++, position: list.items.length, songId: null, bookNumber: null, chapter: null, verseStart: null, verseEnd: null, bibleAbbreviation: null, note: null, clearOnActivate: false, resolution: null, offeredBible: null, isMissing: false, mediaId: null, mediaKind: null, startMode: null, onEnd: null, loop: false, mediaProblem: null, durationMs: null };
     let item;
     if (spec.song !== undefined) item = { ...base, itemType: "song", songId: spec.song, title: spec.title ?? songs.get(spec.song)?.title ?? "Canción" };
     else if (spec.passage) { const [b, c, s, e, bible] = spec.passage; item = { ...base, itemType: "passage", title: spec.title ?? `Libro ${b} ${c}:${s}${e ? `-${e}` : ""}`, bookNumber: b, chapter: c, verseStart: s, verseEnd: e ?? null, bibleAbbreviation: bible, forcedResolution: spec.resolution ?? null }; }
+    else if (spec.media !== undefined) {
+      const m = state.library.get(spec.media);
+      item = { ...base, itemType: "media", mediaId: spec.media, title: spec.title ?? m?.name ?? "Medio", mediaKind: m?.kind ?? "video", startMode: spec.startMode ?? (m?.kind === "audio" ? "READY" : "PLAY"), onEnd: spec.onEnd ?? "BACK", loop: spec.loop ?? false, mediaProblem: spec.problem ?? null, durationMs: 5000 };
+    }
     else item = { ...base, itemType: "note", title: spec.note, note: spec.text ?? null, clearOnActivate: spec.clear ?? false };
     list.items.push(item);
     return item;
   };
   const view = (list) => {
     const items = list.items.map((it, i) => {
-      const missing = it.itemType === "song" && !songs.has(it.songId);
+      const missing = (it.itemType === "song" && !songs.has(it.songId)) || (it.itemType === "media" && (!state.library.has(it.mediaId) || it.mediaProblem !== null));
       const installed = state.installedBibles.includes(it.bibleAbbreviation);
       const resolution = it.itemType !== "passage" ? null : (it.forcedResolution ?? (installed ? "resolved" : "bibleNotInstalled"));
       const offeredBible = resolution === "bibleNotInstalled" && state.installedBibles.includes(state.bibleSettings.defaultBible) ? state.bibleSettings.defaultBible : null;
-      const projectable = it.itemType === "song" ? !missing : it.itemType === "passage" ? resolution === "resolved" : false;
+      const projectable = it.itemType === "song" || it.itemType === "media" ? !missing : it.itemType === "passage" ? resolution === "resolved" : false;
       const { forcedResolution, ...rest } = it;
       void forcedResolution;
       return { ...rest, position: i, title: it.itemType === "song" && !missing ? songs.get(it.songId).title : it.title, isMissing: missing, resolution, offeredBible, projectable };
@@ -94,20 +105,32 @@ export function createListBackend(options = {}) {
   const outputPayload = () => ({
     seq: seq++,
     state: {
-      schemaVersion: 3, revision: 0, master: state.master,
+      schemaVersion: 4, revision: 0, master: state.master,
       background: { kind: "color", color: "#102030", mediaUrl: null, fileName: null, muted: true, transitionMs: 0, warning: null, retry: 0 },
       content: state.slide ? { slide: state.slide, transitionMs: state.transitionMs ?? 0 } : { slide: null, transitionMs: 0 },
       overlays: { alert: null },
+      foreground: state.foreground,
     },
     window: state.window,
   });
   /** Publica el estado de la salida (lo que el backend confirmaría). */
   const confirm = () => { state.output = outputPayload(); event("output.stateChanged", state.output); return state.output; };
 
+  let audioSeq = 1;
+  const audioPayload = () => ({
+    seq: audioSeq++,
+    route: { usesWindowsDefault: true, churchDeviceId: null, churchDeviceName: null, churchConnected: true, defaultDeviceId: null, defaultDeviceName: null, mismatch: false },
+    devices: [], track: state.track, defaultChange: null,
+    settings: { churchDeviceId: null, churchDeviceName: null, masterVolumePct: 50, trackFadeInMs: 500, trackFadeOutMs: 800, videoFadeInMs: 400, videoFadeOutMs: 400, resumeOnDeviceReturn: false, pauseBackgroundUnderVideo: false },
+  });
+  const confirmAudio = () => { event("audio.stateChanged", audioPayload()); };
+  let fgCounter = 0;
+
   const handleQuery = (req) => {
     queries.push(req);
     switch (req.type) {
       case "playlist.getSettings": return reply(req, state.playlistSettings);
+      case "audio.getState": return reply(req, audioPayload());
       case "song.getSettings": return reply(req, state.songSettings);
       case "bible.getSettings": return reply(req, state.bibleSettings);
       case "playlist.list": return reply(req, { truncated: false, playlists: [...lists.values()].map((l) => { const v = view(l); return { id: l.id, name: l.name, serviceDate: l.serviceDate, itemCount: v.items.length, missingCount: v.missingCount, revision: l.revision }; }) });
@@ -157,7 +180,8 @@ export function createListBackend(options = {}) {
     if (cmd.type === "playlist.addItem") {
       const d = p.item; if (list.items.length >= 100) return failed(cmd, "playlist.full", "La lista ya tiene 100 elementos.");
       if (d.itemType === "song" && !songs.has(d.songId)) return failed(cmd, "playlist.invalidRequest", "La canción que se quiere añadir no existe.");
-      const spec = d.itemType === "song" ? { song: d.songId } : d.itemType === "passage" ? { passage: [d.bookNumber, d.chapter, d.verseStart, d.verseEnd, d.bibleAbbreviation], title: d.title ?? undefined } : { note: d.title, text: d.note, clear: d.clearOnActivate };
+      if (d.itemType === "media" && !state.library.has(d.mediaId)) return failed(cmd, "playlist.invalidRequest", "El medio que se quiere añadir no existe en la biblioteca.");
+      const spec = d.itemType === "media" ? { media: d.mediaId, startMode: d.startMode ?? undefined, onEnd: d.onEnd ?? undefined, loop: d.loop } : d.itemType === "song" ? { song: d.songId } : d.itemType === "passage" ? { passage: [d.bookNumber, d.chapter, d.verseStart, d.verseEnd, d.bibleAbbreviation], title: d.title ?? undefined } : { note: d.title, text: d.note, clear: d.clearOnActivate };
       const item = addItem(listId, spec);
       list.items.pop();
       const at = p.position ?? list.items.length;
@@ -182,6 +206,11 @@ export function createListBackend(options = {}) {
       } else if (it.itemType === "passage") {
         if (p.title != null || p.note != null || p.clearOnActivate != null) return failed(cmd, "playlist.invalidRequest", "Un pasaje solo permite cambiar su Biblia preferida.");
         if (p.bibleAbbreviation != null) set("bibleAbbreviation", p.bibleAbbreviation.trim());
+      } else if (it.itemType === "media") {
+        if (p.title != null || p.note != null || p.clearOnActivate != null || p.bibleAbbreviation != null) return failed(cmd, "playlist.invalidRequest", "Un medio solo permite cambiar cómo arranca, qué hace al terminar y si se repite.");
+        if (p.startMode != null) set("startMode", p.startMode);
+        if (p.onEnd != null) set("onEnd", p.onEnd);
+        if (p.loop != null) set("loop", p.loop);
       } else return failed(cmd, "playlist.invalidRequest", "Este tipo de elemento no tiene campos editables.");
       if (changes === 0) return;
       list.revision++; return changed(cmd, listId, list.revision, "itemUpdated", { itemId: p.itemId });
@@ -204,6 +233,21 @@ export function createListBackend(options = {}) {
         return;
       case "output.clearContent": state.slide = null; if (options.autoConfirm !== false) confirm(); return;
       case "playlist.setSettings": state.playlistSettings = { ...cmd.payload }; return;
+      case "media.play": {
+        const p = cmd.payload; const m = state.library.get(p.mediaId);
+        if (!m) return event("command.failed", { commandId: cmd.id, commandType: cmd.type, error: { code: "media.notFound", message: "Ese medio ya no está en la biblioteca." } });
+        if (m.kind === "video") {
+          state.foreground = { id: `f${++fgCounter}`, mediaId: p.mediaId, url: `file:///C:/datos/media/${p.mediaId}.mp4`, fileName: m.name, phase: p.startPlaying === false ? "paused" : "playing", clipVolumePct: 100, volumePct: 50, muted: p.muted, loop: p.loop, seekMs: 0, seekSeq: 0, fadeInMs: 400, fadeOutMs: 400, backdrop: p.backdrop, onEnd: p.onEnd, pauseBackground: false, origin: p.origin ?? null };
+          confirm();
+        } else {
+          state.track = { mediaId: p.mediaId, phase: p.startPlaying === true ? "playing" : "paused", positionMs: 0, durationMs: 5000, loop: p.loop, volumePct: 100, errorCode: null, errorMessage: null, origin: p.origin ?? null, onEnd: p.onEnd };
+          confirmAudio();
+        }
+        return;
+      }
+      case "media.stop":
+        if (cmd.payload.target === "foreground") { state.foreground = null; confirm(); } else { state.track = null; confirmAudio(); }
+        return;
       case "playlist.create": case "playlist.update": case "playlist.addItem": case "playlist.moveItem": case "playlist.removeItem": case "playlist.updateItem": case "playlist.duplicate": case "playlist.delete":
         return handleWrite(cmd);
       default: return;
@@ -233,7 +277,15 @@ export function createListBackend(options = {}) {
     showForeign: (text) => { state.slide = { id: `f${++slideCounter}`, blocks: [{ text }], theme: THEME, origin: null }; return confirm(); },
     /** El estado trae un origen a mano (de otra lista, de un elemento que no existe…). */
     showOrigin: (origin, text = "texto sintético") => { state.slide = { id: `o${++slideCounter}`, blocks: [{ text }], theme: THEME, origin }; return confirm(); },
-    event,
+    event, addMedia,
+    /** El video o la pista TERMINÓ (lo que haría el backend): `back` lo quita, `stay` y `next` lo dejan terminado; con `next` y origen avisa al panel (`media.ended`). */
+    endMedia: (target) => {
+      const cur = target === "foreground" ? state.foreground : state.track;
+      if (!cur) return;
+      if (target === "foreground") { state.foreground = cur.onEnd === "back" ? null : { ...cur, phase: "ended" }; confirm(); }
+      else { state.track = { ...cur, phase: "ended" }; confirmAudio(); }
+      if (cur.onEnd === "next" && cur.origin) event("media.ended", { target, mediaId: cur.mediaId, origin: cur.origin });
+    },
     removeSong: (id) => { songs.delete(id); event("song.changed", { commandId: "x", songId: id, revision: 0, kind: "deleted", usedInServices: 1, usedInLists: [] }); },
     failNext: (type, code, message) => { failure = { type, code, message }; },
     /** Los comandos de escritura de listas que sí se aplicaron (en orden). */

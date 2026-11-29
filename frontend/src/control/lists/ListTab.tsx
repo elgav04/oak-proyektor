@@ -8,9 +8,9 @@ import { BlocksCanvas } from "./BlocksCanvas";
 import type { ListController } from "./controller";
 import type { ListEditor } from "./editor";
 import { ListEditorView } from "./ListEditor";
+import { mediaProblemText, mediaSummary, typeLabel } from "./mediaText";
 
 const BADGE_CLASS = { live: "bg-red-600 text-white", hidden: "bg-amber-500 text-black", ready: "bg-neutral-300 text-neutral-900" } as const;
-const TYPE_LABEL: Record<string, string> = { song: "Canción", passage: "Pasaje", note: "Nota" };
 /** Lo máximo que se pinta de golpe de la tira del elemento (cada una es un lienzo escalado). */
 const MAX_RENDERED_SLIDES = 120;
 
@@ -22,6 +22,8 @@ function formatDate(date: string | null): string {
 
 /** Por qué una fila no se puede proyectar (para marcarla), o null. */
 function rowProblem(item: PlaylistItemDto): string | null {
+  const media = mediaProblemText(item);
+  if (media) return media;
   if (item.isMissing) return `Falta: ${item.title}`;
   if (item.itemType === "passage" && item.resolution === "bibleNotInstalled") return `Biblia no instalada: ${item.bibleAbbreviation ?? ""}${item.offeredBible ? ` (la predeterminada, ${item.offeredBible}, sí tiene el pasaje: cámbiala en el modo EDITAR)` : ""}`;
   if (item.itemType === "passage" && item.resolution === "passageNotFound") return `Pasaje no encontrado en ${item.bibleAbbreviation ?? ""}`;
@@ -73,7 +75,7 @@ export function ListTab({ controller, editor, connected, output = null }: { cont
 
   const list = s.list;
   const items = list?.items ?? [];
-  const active = activeFromOutput(output, list);
+  const active = activeFromOutput(output, list, s.track);
   const status = listLiveStatus(output, active);
   const badge = badgeText(status);
   const activePosition = active?.position;
@@ -147,7 +149,7 @@ export function ListTab({ controller, editor, connected, output = null }: { cont
 
       {missing.length > 0 && (
         <div role="alert" data-testid="missing-banner" className="rounded-md border-2 border-red-700 bg-red-50 p-3 text-sm text-red-950">
-          <p className="font-bold">{missing.length === 1 ? "Falta 1 elemento de esta lista" : `Faltan ${String(missing.length)} elementos de esta lista`} (la canción se borró):</p>
+          <p className="font-bold">{missing.length === 1 ? "Falta 1 elemento de esta lista" : `Faltan ${String(missing.length)} elementos de esta lista`} (la canción o el medio ya no está disponible):</p>
           <ul className="list-disc pl-5">{missing.map((m) => <li key={m.id}>{m.title}</li>)}</ul>
           <p className="mt-1">«Siguiente» los salta; siguen en la lista hasta que los quites en el modo EDITAR.</p>
         </div>
@@ -178,13 +180,14 @@ export function ListTab({ controller, editor, connected, output = null }: { cont
                   >
                     <span className="flex items-center gap-3">
                       <span className="w-6 text-right text-sm text-neutral-500">{index + 1}</span>
-                      <span className="w-16 text-xs font-semibold uppercase text-neutral-600">{TYPE_LABEL[item.itemType] ?? item.itemType}</span>
+                      <span className="w-16 text-xs font-semibold uppercase text-neutral-600">{typeLabel(item)}</span>
                       <span className={`min-w-0 flex-1 truncate text-lg ${item.itemType === "note" ? "italic" : "font-semibold"} ${item.isMissing ? "text-red-700 line-through" : ""}`}>{item.title}</span>
                       {isActive && <span data-testid="row-badge" className={`rounded px-2 py-0.5 text-xs font-bold ${BADGE_CLASS[status.kind]}`}>{badge}{focusContent && focusItem?.id === item.id && activePosition !== undefined ? ` · ${String(activePosition + 1)}/${String(focusContent.slides.length)}` : ""}</span>}
                       {!isActive && isCursor && <span className="rounded bg-blue-700 px-2 py-0.5 text-xs font-bold text-white">CURSOR</span>}
                     </span>
                     {problem && <span className="pl-9 text-sm font-semibold text-red-700">{problem}</span>}
                     {item.itemType === "note" && item.note && <span className="pl-9 text-sm text-neutral-700">{item.note}</span>}
+                    {item.itemType === "media" && !problem && <span className="pl-9 text-sm text-neutral-700" data-testid="media-summary">{mediaSummary(item)}</span>}
                   </li>
                 );
               })}
@@ -201,7 +204,15 @@ export function ListTab({ controller, editor, connected, output = null }: { cont
             </div>
           )}
 
-          {focusItem && focusItem.itemType !== "note" && (
+          {focusItem?.itemType === "media" && (
+            <section aria-label="Medio del elemento" className="flex flex-col gap-1 rounded-md border p-3" data-testid="media-card">
+              <h2 className="text-sm font-semibold">{focusItem.title} · {typeLabel(focusItem)}</h2>
+              <p className="text-sm text-neutral-700">{mediaSummary(focusItem)}</p>
+              <p className="text-xs text-neutral-600">Enter lo activa. El reproductor de arriba (visible en todas las pestañas) pausa, busca y cambia el volumen; Silencio (Ctrl+Alt+Shift+S) calla todo sin reanudar nada.</p>
+            </section>
+          )}
+
+          {focusItem && focusItem.itemType !== "note" && focusItem.itemType !== "media" && (
             <section aria-label="Diapositivas del elemento" className="flex flex-col gap-2" data-testid="strip">
               <h2 className="text-sm font-semibold">{focusItem.title}{focusContent ? ` · ${String(focusContent.slides.length)} ${focusItem.itemType === "song" ? "diapositiva(s)" : "página(s)"}` : ""}</h2>
               {focusState?.status === "error" && <p role="alert" className="text-sm text-red-700">{focusState.message}</p>}
@@ -235,9 +246,9 @@ export function ListTab({ controller, editor, connected, output = null }: { cont
                 <div className="flex items-start gap-3">
                   <div className="flex flex-col gap-1">
                     <span className="text-lg font-semibold" data-testid="next-title">{upcoming.title}</span>
-                    <span className="text-xs text-neutral-600">{TYPE_LABEL[upcoming.itemType] ?? upcoming.itemType}</span>
+                    <span className="text-xs text-neutral-600">{typeLabel(upcoming)}{upcoming.itemType === "media" ? ` · ${mediaSummary(upcoming)}` : ""}</span>
                   </div>
-                  {upcomingContent ? (
+                  {upcoming.itemType === "media" ? null : upcomingContent ? (
                     <BlocksCanvas theme={upcomingContent.theme} blocks={upcomingContent.slides[0] ?? []} width={220} />
                   ) : (
                     <span className="text-sm text-neutral-500">{upcomingState?.status === "error" ? upcomingState.message : "Preparando la vista previa…"}</span>

@@ -43,6 +43,9 @@ internal sealed class MediaPlayHandler(
         PlaybackIpc.ValidateFade(r.FadeInMs, "de entrada");
         PlaybackIpc.ValidateFade(r.FadeOutMs, "de salida");
         if (!Enum.IsDefined(r.Backdrop) || !Enum.IsDefined(r.OnEnd)) throw PlaybackIpc.Invalid("Opciones de reproducción desconocidas.");
+        if (ContentValidator.ValidateOrigin(r.Origin) is { } originProblem) throw PlaybackIpc.Invalid(originProblem);
+        if (r.Origin is not null && r.Origin.ItemType != SlideOrigin.Media) throw PlaybackIpc.Invalid("El origen de un medio debe ser de tipo «media».");
+        if (r.OnEnd == ForegroundEndAction.Next && r.Origin is null) throw PlaybackIpc.Invalid("«Seguir con el siguiente» solo existe para un elemento de una lista.");
 
         var item = await MediaIpc.RunAsync(() => media.GetAsync(r.MediaId, cancellationToken)).ConfigureAwait(false) ?? throw new IpcException(MediaErrorCodes.NotFound, MediaRules.MessageFor(MediaErrorCodes.NotFound));
         if (item.Kind == MediaItemKind.Image) throw new IpcException(ForegroundErrorCodes.NotPlayable, "Una imagen no se reproduce: úsala como fondo.");
@@ -61,7 +64,7 @@ internal sealed class MediaPlayHandler(
             catch (TimeoutException) { throw new IpcException("output.mediaRejected", "No se pudo comprobar el archivo a tiempo."); }
             if (!exists) throw new IpcException(MediaErrorCodes.MissingFile, MediaRules.MessageFor(MediaErrorCodes.MissingFile));
             // Un audio suelto queda LISTO en pausa por defecto: un sonido no pedido en plena oración es el peor error posible.
-            audio.PlayTrack(item.Id, path, item.DurationMs ?? 0, r.Loop, r.StartPlaying ?? false, volume, r.FadeInMs, request.Order);
+            audio.PlayTrack(item.Id, path, item.DurationMs ?? 0, r.Loop, r.StartPlaying ?? false, volume, r.FadeInMs, request.Order, r.Origin, r.OnEnd == ForegroundEndAction.Next);
             return null;
         }
 
@@ -72,7 +75,7 @@ internal sealed class MediaPlayHandler(
 
         output.PlayForeground(
             new ForegroundRequest(item.Id, result.Media!.Url, item.Name, r.StartPlaying ?? true, volume, cfg.MasterVolumePct, r.Muted, r.Loop,
-                r.FadeInMs ?? cfg.VideoFadeInMs, r.FadeOutMs ?? cfg.VideoFadeOutMs, r.Backdrop, r.OnEnd, cfg.PauseBackgroundUnderVideo),
+                r.FadeInMs ?? cfg.VideoFadeInMs, r.FadeOutMs ?? cfg.VideoFadeOutMs, r.Backdrop, r.OnEnd, cfg.PauseBackgroundUnderVideo, r.Origin),
             request.Order);
         return null;
     }
