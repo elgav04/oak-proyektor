@@ -181,6 +181,41 @@ test("si el operador ya pasó a otro elemento, el aviso de fin NO encadena (no s
   m.controller.dispose();
 });
 
+test("CARRERA: el operador elige otra canción con Enter justo cuando el video «seguir» termina: gana lo que ELIGIÓ y el aviso de fin no proyecta nada más", async () => {
+  const m = await make();
+  go(m, 3);   // video «seguir» (elemento 4); el siguiente proyectable sería la canción B (elemento 5)
+  await until(() => m.b.state.foreground);
+  go(m, 0);   // Enter sobre la canción A (elemento 1)…
+  m.b.event("media.ended", { target: "foreground", mediaId: 12, origin: { playlistId: m.list.id, itemId: 4, itemType: "media", position: 0 } });   // …y el fin del video llega ANTES de que el backend confirme nada: el estado aún muestra el video
+  await until(() => m.shows().length >= 1);
+  await tick(150);
+  assert.deepEqual(m.shows().map((s) => s.payload.origin.itemId), [1], "solo se proyectó lo que eligió el operador (la canción A), nunca la B");
+  assert.equal(m.plays().length, 1, "tampoco se activó ningún otro medio");
+  m.controller.dispose();
+});
+
+test("CARRERA: Esc justo antes del fin del video «seguir» tampoco vuelve a proyectar el siguiente", async () => {
+  const m = await make();
+  go(m, 3);
+  await until(() => m.b.state.foreground);
+  m.controller.clear();
+  m.b.event("media.ended", { target: "foreground", mediaId: 12, origin: { playlistId: m.list.id, itemId: 4, itemType: "media", position: 0 } });
+  await tick(150);
+  assert.equal(m.shows().length, 0, "no se proyectó nada: el operador quitó el texto");
+  m.controller.dispose();
+});
+
+test("SIN carrera (el operador no tocó nada o volvió a elegir ese mismo video): «seguir» sigue funcionando", async () => {
+  const m = await make();
+  go(m, 3);
+  await until(() => m.b.state.foreground);
+  go(m, 3);   // vuelve a activar el MISMO video: sigue siendo lo último que eligió
+  await until(() => m.plays().length === 2);
+  m.b.endMedia("foreground");
+  await until(() => m.shows().length === 1);
+  assert.equal(m.shows()[0].payload.origin.itemId, 5);
+  m.controller.dispose();
+});
 test("al terminar el último elemento proyectable de la lista no hace nada más y lo dice", async () => {
   const m = await make((A) => [{ song: A.id }, { media: 12, onEnd: "NEXT" }]);
   go(m, 1);

@@ -374,6 +374,7 @@ export function createListController(deps: ListControllerDeps): ListController {
     const token = ++projToken;
     const why = whyNotProjectable(item);
     if (why) { set({ cursor: index, notice: why }); return; }
+    intentItemId = item.id;   // lo último que ELIGIÓ el operador (sincrónico: aún sin confirmar ni cargar): un «seguir» que llegue ahora no lo pisa
     if (item.itemType === "media") { activateMedia(index, item); return; }
     const cached = cachedReady(item);
     if (cached) { showSlide(index, item, cached, Math.min(position, cached.slides.length - 1), immediate); return; }
@@ -388,6 +389,8 @@ export function createListController(deps: ListControllerDeps): ListController {
   // ───────── medios (v19): un video o un audio de la biblioteca como elemento de la lista ─────────
 
   let lastPlayId: string | null = null;
+  /** El elemento que el operador eligió por última vez (Enter, flechas, saltos) o -1 si quitó el texto (Esc). Nulo = nada elegido desde que se abrió el panel: manda solo el estado confirmado. */
+  let intentItemId: number | null = null;
   /** Un aviso (p. ej. «se omitió …») que debe sobrevivir al «notice: null» de la proyección que lo provoca: esa proyección puede tardar (el contenido aún se está preparando). */
   let carryNotice: string | null = null;
   const END_WIRE = { BACK: "back", STAY: "stay", NEXT: "next" } as const;
@@ -432,6 +435,7 @@ export function createListController(deps: ListControllerDeps): ListController {
   const clearScreen = (): void => {
     sender.cancel();
     projToken++;
+    intentItemId = -1;   // el operador quitó el texto: un «seguir» en vuelo no debe volver a proyectar nada
     stopListForeground();
     const r = get().requested;
     const content = r ? (get().contents[r.itemId]) : undefined;
@@ -545,6 +549,7 @@ export function createListController(deps: ListControllerDeps): ListController {
         cursor = found >= 0 ? found : Math.min(get().cursor, Math.max(0, list.items.length - 1));
       }
       if (list.revision >= wantedRevision) wantedRevision = list.revision;
+      if (reset) intentItemId = null;   // otra lista (o la misma abierta de nuevo): lo elegido antes ya no aplica
       set({ list, openId: id, loadingList: false, error: null, cursor, ...(reset ? { atEnd: false, notice: null, requested: null } : {}) });
       if (reset) remember(id);
       schedulePrefetch();
@@ -628,6 +633,8 @@ export function createListController(deps: ListControllerDeps): ListController {
     if (!list || gone() || get().mode !== "live" || p.origin.playlistId !== list.id) return;
     const index = indexOfItem(p.origin.itemId);
     if (index < 0) return;
+    // CARRERA con el operador: si ya eligió OTRO elemento (Enter, salto) o quitó el texto, su orden gana aunque su confirmación aún no haya vuelto del backend (el estado todavía muestra el video terminando).
+    if (intentItemId !== null && intentItemId !== p.origin.itemId) return;
     // ¿Sigue siendo ESE medio lo que está en pantalla? Un video se sabe por su origen en el estado confirmado (el texto de la canción anterior sigue debajo del video: no cuenta); una pista, por ser el
     // elemento activo (si el operador ya proyectó otra cosa, no se encadena nada). Si el operador ya pasó a otro elemento, este aviso se ignora: nunca se salta por duplicado.
     const a = anchor();
