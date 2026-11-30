@@ -1,0 +1,13 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Conversor de presentaciones (docs/DISENO_PRESENTACIONES.md §1.2): proceso HIJO de la aplicacion. Es un proyecto aparte porque Windows.Data.Pdf (WinRT) exige un TargetFramework de Windows y la
+       aplicacion, Core, Data, Ipc y las pruebas son net10.0 (spike S1). La aplicacion lo construye por referencia sin enlazarlo y lo copia a worker\ (ver OakProyektor.App.csproj). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);CA1416;CS8602;CS8600;CS8604</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\OakProyektor.Core\OakProyektor.Core.csproj" />
+  </ItemGroup>
+</Project>

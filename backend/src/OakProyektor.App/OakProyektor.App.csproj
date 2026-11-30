@@ -10,6 +10,8 @@
     <ProjectReference Include="..\OakProyektor.Core\OakProyektor.Core.csproj" />
     <ProjectReference Include="..\OakProyektor.Data\OakProyektor.Data.csproj" />
     <ProjectReference Include="..\OakProyektor.Ipc\OakProyektor.Ipc.csproj" />
+    <!-- El conversor de presentaciones (otro TargetFramework: spike S1) se construye por referencia SIN enlazarse y se copia a worker\ junto al ejecutable. -->
+    <ProjectReference Include="..\OakProyektor.RenderWorker\OakProyektor.RenderWorker.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
   </ItemGroup>
   <ItemGroup>
     <!--
@@ -59,5 +61,16 @@
   <ItemGroup>
     <Content Include="..\..\..\frontend\dist\**\*" Link="wwwroot\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- Copia del conversor (OakProyektor.RenderWorker, net10.0-windows10.0.19041.0) a <salida>\worker\ en build y en publish. Spike S1: una referencia normal falla por el TargetFramework. -->
+  <Target Name="CopyRenderWorker" AfterTargets="Build">
+    <PropertyGroup><WorkerOut>$(MSBuildThisFileDirectory)..\OakProyektor.RenderWorker\bin\$(Configuration)\net10.0-windows10.0.19041.0\</WorkerOut></PropertyGroup>
+    <ItemGroup><WorkerFiles Include="$(WorkerOut)**\*" /></ItemGroup>
+    <Copy SourceFiles="@(WorkerFiles)" DestinationFiles="@(WorkerFiles->'$(OutDir)worker\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="PublishRenderWorker" AfterTargets="ComputeResolvedFilesToPublishList">
+    <PropertyGroup><WorkerOut>$(MSBuildThisFileDirectory)..\OakProyektor.RenderWorker\bin\$(Configuration)\net10.0-windows10.0.19041.0\</WorkerOut></PropertyGroup>
+    <ItemGroup><WorkerPub Include="$(WorkerOut)**\*" /></ItemGroup>
+    <ItemGroup><ResolvedFileToPublish Include="@(WorkerPub)" RelativePath="worker\%(WorkerPub.RecursiveDir)%(WorkerPub.Filename)%(WorkerPub.Extension)" CopyToPublishDirectory="PreserveNewest" /></ItemGroup>
+  </Target>
 </Project>
 

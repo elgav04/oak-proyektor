@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
@@ -7,6 +7,8 @@
     <ProjectReference Include="..\..\src\OakProyektor.Data\OakProyektor.Data.csproj" />
     <ProjectReference Include="..\..\src\OakProyektor.Ipc\OakProyektor.Ipc.csproj" />
     <ProjectReference Include="..\..\src\OakProyektor.App\OakProyektor.App.csproj" />
+    <!-- Las pruebas del conversor real lo ejecutan: que se construya antes (sin enlazarlo: otro TargetFramework). -->
+    <ProjectReference Include="..\..\src\OakProyektor.RenderWorker\OakProyektor.RenderWorker.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
