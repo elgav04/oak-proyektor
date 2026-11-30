@@ -1,0 +1,25 @@
+﻿<!doctype html><html><head><meta charset="utf-8"><title>S5</title>
+<style>html,body{margin:0;background:#000;overflow:hidden}#stage{position:relative;width:1920px;height:1080px;background:#000}
+#stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity 120ms linear}</style></head>
+<body><div id="stage"></div>
+<script>
+// Spike S5 (docs/DISENO_PRESENTACIONES.md): decodificar y mostrar imagenes de diapositivas en el Chromium de WebView2. Solo imagenes SINTETICAS generadas por los otros spikes.
+window.s5 = {
+  frames: [], raf: null,
+  startFrames() { this.frames = []; let last = performance.now(); const tick = (t) => { this.frames.push(t - last); last = t; this.raf = requestAnimationFrame(tick); }; this.raf = requestAnimationFrame(tick); },
+  stopFrames() { cancelAnimationFrame(this.raf); const f = this.frames.slice(5); f.sort((a, b) => a - b); return { n: f.length, p50: f[Math.floor(f.length * 0.5)] ?? 0, p99: f[Math.floor(f.length * 0.99)] ?? 0, max: f[f.length - 1] ?? 0, over33: f.filter(x => x > 33).length }; },
+  async decodeTimes(urls) { const out = []; for (const u of urls) { const img = new Image(); img.src = u + '?c=' + Math.random(); const t = performance.now(); await img.decode(); out.push(Math.round(performance.now() - t)); img.src = ''; } return out; },
+  async navigate(urls, n, holdMs, release) {
+    const stage = document.getElementById('stage'); stage.innerHTML = ''; let cur = null; const decodes = []; this.startFrames();
+    for (let i = 0; i < n; i++) {
+      const img = new Image(); img.src = urls[i % urls.length] + '?n=' + i; const t = performance.now(); await img.decode(); decodes.push(performance.now() - t);
+      stage.appendChild(img); void img.offsetWidth; img.style.opacity = '1';
+      const old = cur; if (old) old.style.opacity = '0';
+      cur = img; await new Promise(r => setTimeout(r, holdMs));
+      if (old) { if (release) old.src = ''; old.remove(); }
+    }
+    const fr = this.stopFrames(); decodes.sort((a, b) => a - b);
+    return { n, decodeP50: Math.round(decodes[Math.floor(n * 0.5)]), decodeMax: Math.round(decodes[n - 1]), frames: fr, imgs: document.images.length };
+  },
+};
+</script></body></html>

@@ -1,0 +1,68 @@
+﻿using Dapper;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging.Abstractions;
+using OakProyektor.Data;
+using OakProyektor.Data.Migrations;
+using OakProyektor.Tests.Data;
+
+namespace OakProyektor.Tests.Playlists;
+
+public sealed class PresentationMigrationSpikeTests : IDisposable
+{
+    private readonly TestDatabase _db = new();
+    public void Dispose() => _db.Dispose();
+    private static readonly IReadOnlyList<Migration> Embedded = Migration.LoadEmbedded(typeof(DatabaseInitializer).Assembly);
+
+    [Fact]
+    public async Task Migration_14_to_15_keeps_everything_and_triggers_still_work()
+    {
+        long presId;
+        await using (var c = await _db.OpenAsync())
+        {
+            await new MigrationRunner([.. Embedded.Take(14)], _db.Options, NullLogger<MigrationRunner>.Instance).RunAsync(c, CancellationToken.None);
+            Assert.Equal(14L, await c.ExecuteScalarAsync<long>("PRAGMA user_version"));
+            async Task<long> Ins(string sql, object? p = null) => await c.ExecuteScalarAsync<long>(sql + "; SELECT last_insert_rowid();", p);
+            var song = await Ins("INSERT INTO Songs (Title) VALUES ('Cancion sintetica')");
+            var media = await Ins("INSERT INTO MediaItems (Kind, Name, OriginalFileName, Ext, Bytes, Sha256, CreatedAt, UpdatedAt) VALUES ('IMAGE','Fondo','f.png','.png',10,@h,'2026-01-01','2026-01-01')", new { h = new string('a', 64) });
+            presId = await Ins("INSERT INTO Presentations (Title, SourceType) VALUES ('Presentacion sintetica', 'CUSTOM')");
+            await c.ExecuteAsync("INSERT INTO PresentationSlides (PresentationId, SlideIndex, ImagePath) VALUES (@p, 0, 'x.png'), (@p, 1, NULL)", new { p = presId });
+            await c.ExecuteAsync("UPDATE Songs SET BackgroundMediaId = @m WHERE Id = @s", new { m = media, s = song });
+            var pl = await Ins("INSERT INTO Playlists (Name, ServiceDate) VALUES ('Domingo', '2026-11-29')");
+            const string item = "INSERT INTO PlaylistItems (PlaylistId, SequenceIndex, ItemType, Title, SongId, PresentationId, MediaId, MediaStartMode, MediaOnEnd) VALUES (@p,@i,@t,@title,@s,@pr,@m,@sm,@oe)";
+            await c.ExecuteAsync(item, new { p = pl, i = 0, t = "SONG", title = "C", s = (long?)song, pr = (long?)null, m = (long?)null, sm = (string?)null, oe = (string?)null });
+            await c.ExecuteAsync(item, new { p = pl, i = 1, t = "PRESENTATION", title = "P", s = (long?)null, pr = (long?)presId, m = (long?)null, sm = (string?)null, oe = (string?)null });
+            await c.ExecuteAsync(item, new { p = pl, i = 2, t = "MEDIA", title = "M", s = (long?)null, pr = (long?)null, m = (long?)media, sm = "PLAY", oe = "BACK" });
+        }
+        var result = await _db.Initializer.InitializeAsync(CancellationToken.None);
+        Assert.Equal((14, 15), (result.FromVersion, result.ToVersion));
+        Assert.NotNull(result.BackupPath);
+
+        await using var d = await _db.OpenAsync();
+        Assert.Equal(15L, await d.ExecuteScalarAsync<long>("PRAGMA user_version"));
+        Assert.Equal(3L, await d.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM PlaylistItems"));
+        Assert.Equal(0, (await d.QueryAsync("PRAGMA foreign_key_check")).Count());
+        Assert.Equal(1L, await d.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM Presentations WHERE Id = @id AND Title = 'Presentacion sintetica'", new { id = presId }));
+        Assert.Equal(2L, await d.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM PresentationSlides WHERE PresentationId = @id", new { id = presId }));
+        // El elemento de lista sigue apuntando a la presentacion y NO esta faltante
+        Assert.Equal(0L, await d.ExecuteScalarAsync<long>("SELECT IsMissing FROM PlaylistItems WHERE ItemType = 'PRESENTATION'"));
+        Assert.Equal(2L, await d.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'PlaylistItems_b%'"));
+        // MediaItems reconstruida: el medio, su clave y el fondo de la cancion siguen
+        Assert.Equal(1L, await d.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM MediaItems WHERE Name = 'Fondo' AND Source = 'IMPORT' AND Sha256 = @h", new { h = new string('a', 64) }));
+        Assert.Equal(1L, await d.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM Songs WHERE BackgroundMediaId IS NOT NULL"));
+        Assert.Equal(0L, await d.ExecuteScalarAsync<long>("SELECT IsMissing FROM PlaylistItems WHERE ItemType = 'MEDIA'"));
+        await d.ExecuteAsync("INSERT INTO MediaItems (Kind, Name, OriginalFileName, Ext, Bytes, Sha256, Source, CreatedAt, UpdatedAt) VALUES ('DOCUMENT','Original','a.pptx','.pptx',99,@h,'PRESENTATION','2026-01-01','2026-01-01')", new { h = new string('b', 64) });
+        await Assert.ThrowsAsync<SqliteException>(async () => await d.ExecuteAsync("INSERT INTO MediaItems (Kind, Name, OriginalFileName, Ext, Bytes, Sha256, CreatedAt, UpdatedAt) VALUES ('OTRO','x','x','.x',1,@h,'a','a')", new { h = new string('c', 64) }));
+        await Assert.ThrowsAsync<SqliteException>(async () => await d.ExecuteAsync("INSERT INTO MediaItems (Kind, Name, OriginalFileName, Ext, Bytes, Sha256, CreatedAt, UpdatedAt) VALUES ('IMAGE','dup','x','.png',1,@h,'a','a')", new { h = new string('a', 64) }));   // Sha256 sigue siendo unico
+        // Nuevos valores
+        await d.ExecuteAsync("INSERT INTO Presentations (Title, SourceType, SlideCount) VALUES ('Desde PDF', 'PDF', 3)");
+        await d.ExecuteAsync("INSERT INTO Presentations (Title, SourceType) VALUES ('Desde PPT', 'PPT')");
+        await Assert.ThrowsAsync<SqliteException>(async () => await d.ExecuteAsync("INSERT INTO Presentations (Title, SourceType) VALUES ('Mala', 'ODP')"));
+        // Los triggers de la migracion 14 siguen vigentes
+        await Assert.ThrowsAsync<SqliteException>(async () => await d.ExecuteAsync("INSERT INTO PlaylistItems (PlaylistId, SequenceIndex, ItemType, Title) SELECT Id, 9, 'PRESENTATION', 'sin presentacion' FROM Playlists LIMIT 1"));
+        // Borrar la presentacion deja el elemento faltante (SET NULL) y borra sus diapositivas
+        await d.ExecuteAsync("DELETE FROM Presentations WHERE Id = @id", new { id = presId });
+        Assert.Equal(1L, await d.ExecuteScalarAsync<long>("SELECT IsMissing FROM PlaylistItems WHERE ItemType = 'PRESENTATION'"));
+        Assert.Equal(0L, await d.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM PresentationSlides"));
+    }
+}
+
