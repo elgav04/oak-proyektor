@@ -38,11 +38,21 @@ internal static class WorkerHost
         if (!process.WaitForExit(TimeSpan.FromSeconds(timeoutSeconds)))
         {
             process.Kill(entireProcessTree: true);
+            reader.Wait(TimeSpan.FromSeconds(2));
+            KillAnnouncedPowerPoint(raw);                      // el PowerPoint que arrancó el conversor NO es hijo suyo: se cierra por PID + hora de inicio, nunca por nombre
             throw new TimeoutException($"El conversor no terminó en {timeoutSeconds} s.");
         }
         reader.Wait(TimeSpan.FromSeconds(5));
         string[] lines; lock (raw) lines = [.. raw];
         return new Run(process.ExitCode, [.. lines.Select(WorkerProtocol.TryParse).OfType<WorkerEvent>()], lines, outDir);
+    }
+
+    /// <summary>Si el conversor anunció su PowerPoint (pid y hora de inicio), lo cierra SOLO si coinciden. Para que una prueba que se cuelga no deje un POWERPNT huérfano.</summary>
+    private static void KillAnnouncedPowerPoint(List<string> raw)
+    {
+        string[] lines; lock (raw) lines = [.. raw];
+        foreach (var e in lines.Select(WorkerProtocol.TryParse).OfType<WorkerEvent>().Where(e => e.Event == "powerpoint" && e.StartedByUs == true && e.Pid is > 0 && e.StartTicks is > 0))
+            PowerPointFixtures.KillOwn(e.Pid!.Value, e.StartTicks!.Value, TimeSpan.Zero);
     }
 
     public static string TempDir(string name) { var d = Path.Combine(Path.GetTempPath(), "oak-worker-tests", Guid.NewGuid().ToString("N"), name); Directory.CreateDirectory(d); return d; }
