@@ -26,7 +26,7 @@ public sealed class DatabaseInitializerTests : IDisposable
         var tables = (await c.QueryAsync<string>("SELECT name FROM sqlite_master WHERE type = 'table'")).ToHashSet();
         foreach (var table in ExpectedTables) Assert.Contains(table, tables);
         Assert.Equal((long)OakProyektor.Data.DatabaseInitializer.LatestSchemaVersion, await c.ExecuteScalarAsync<long>("PRAGMA user_version"));
-        Assert.Equal(14, OakProyektor.Data.DatabaseInitializer.LatestSchemaVersion);
+        Assert.Equal(15, OakProyektor.Data.DatabaseInitializer.LatestSchemaVersion);
     }
 
     [Fact]
@@ -81,9 +81,9 @@ public sealed class DatabaseInitializerTests : IDisposable
         await _db.InitializeAsync();
         await using var c = await _db.OpenAsync();
 
-        await c.ExecuteAsync("INSERT INTO Presentations (Title, SourceType) VALUES ('ok1', 'CUSTOM'), ('ok2', 'PPTX')");
+        await c.ExecuteAsync("INSERT INTO Presentations (Title, SourceType) VALUES ('ok1', 'CUSTOM'), ('ok2', 'PPTX'), ('ok3', 'PDF'), ('ok4', 'PPT')");
         await Assert.ThrowsAsync<SqliteException>(() =>
-            c.ExecuteAsync("INSERT INTO Presentations (Title, SourceType) VALUES ('mal', 'PDF')"));
+            c.ExecuteAsync("INSERT INTO Presentations (Title, SourceType) VALUES ('mal', 'ODP')"));
     }
 
     [Fact]

@@ -51,8 +51,8 @@ public sealed class SongMigrationTests : IDisposable
 
         var result = await _db.Initializer.InitializeAsync(CancellationToken.None);
 
-        Assert.Equal((8, 14), (result.FromVersion, result.ToVersion));
-        Assert.Equal([9, 10, 11, 12, 13, 14], result.Applied);
+        Assert.Equal((8, 15), (result.FromVersion, result.ToVersion));
+        Assert.Equal([9, 10, 11, 12, 13, 14, 15], result.Applied);
         Assert.NotNull(result.BackupPath);   // la copia previa a migrar, que ya existía
         await using var d = await _db.OpenAsync();
         var sections = (await d.QueryAsync<(long SongId, long Position, string Kind, string Label, string Text)>(
@@ -91,7 +91,7 @@ public sealed class SongMigrationTests : IDisposable
         Assert.Equal((usedInService, 0L), (item.SongId, item.IsMissing));
         Assert.Empty(await d.QueryAsync("PRAGMA foreign_key_check"));
         Assert.Equal(1L, await d.ExecuteScalarAsync<long>("PRAGMA foreign_keys"));
-        Assert.Equal(14L, await d.ExecuteScalarAsync<long>("PRAGMA user_version"));
+        Assert.Equal(15L, await d.ExecuteScalarAsync<long>("PRAGMA user_version"));
     }
 
     [Fact]
@@ -246,7 +246,7 @@ public sealed class SongMigrationTests : IDisposable
 
         var result = await _db.Initializer.InitializeAsync(CancellationToken.None);
 
-        Assert.Equal([10, 11, 12, 13, 14], result.Applied);
+        Assert.Equal([10, 11, 12, 13, 14, 15], result.Applied);
         await using var d = await _db.OpenAsync();
         Assert.Equal(before, await DumpAsync(d));   // secciones, orden y revisión: idénticos
     }}
