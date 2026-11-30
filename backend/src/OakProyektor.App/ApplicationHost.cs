@@ -164,6 +164,17 @@ internal sealed class ApplicationHost : IAsyncDisposable
         services.AddSingleton<Media.MediaImportService>();
         services.AddSingleton<Media.MediaLibraryMaintenance>();
         services.AddSingleton<Media.IMediaLibraryStatus>(sp => sp.GetRequiredService<Media.MediaLibraryMaintenance>());
+        // Presentaciones (etapa 2; docs/DISENO_PRESENTACIONES.md): el conversor es un proceso HIJO (worker\OakProyektor.RenderWorker.exe) que solo se lanza al IMPORTAR. Nada de esto se necesita para arrancar ni para proyectar:
+        // sin PowerPoint o con el conversor ausente o dañado la aplicación funciona igual (la importación avisa con un mensaje claro). Los mensajes IPC llegan en la etapa 3.
+        services.AddSingleton<Presentations.IPowerPointProcessControl, Presentations.SystemPowerPointProcessControl>();
+        services.AddSingleton<Presentations.IPowerPointDetector>(_ => new Presentations.RegistryPowerPointDetector());
+        services.AddSingleton<Data.Presentations.IPresentationRepository, Data.Presentations.PresentationRepository>();
+        services.AddSingleton<Presentations.IRenderWorker>(sp => new Presentations.RenderWorkerSupervisor(
+            new Presentations.ProcessWorkerLauncher(Presentations.RenderWorkerLocator.DefaultPath, sp.GetRequiredService<ILogger<Presentations.ProcessWorkerLauncher>>()),
+            sp.GetRequiredService<Presentations.IPowerPointProcessControl>(), () => File.Exists(Presentations.RenderWorkerLocator.DefaultPath), sp.GetRequiredService<ILogger<Presentations.RenderWorkerSupervisor>>()));
+        services.AddSingleton<Presentations.PowerPointOrphanSweeper>();
+        services.AddSingleton<Presentations.PresentationFileCollector>();
+        services.AddSingleton<Presentations.PresentationStartup>();
         services.AddSingleton<IIpcHandler, Handlers.MediaListHandler>();
         services.AddSingleton<IIpcHandler, Handlers.MediaGetHandler>();
         services.AddSingleton<IIpcHandler, Handlers.MediaImportHandler>();
@@ -286,7 +297,9 @@ internal sealed class ApplicationHost : IAsyncDisposable
         var backup = Task.Run(() => _services.GetRequiredService<Data.Backups.DatabaseBackupService>().RunDailyAsync(ct), CancellationToken.None);
         // Biblioteca de medios: al arrancar borra copias a medias y archivos huérfanos y marca los que faltan (en segundo plano, nunca retrasa nada; solo conteos en el registro).
         var media = Task.Run(() => _services.GetRequiredService<Media.MediaLibraryMaintenance>().RunAtStartupAsync(ct), CancellationToken.None);
-        _background = [.. pump, startup, db, backup, media];
+        // Presentaciones: barre los PowerPoint propios huérfanos de una importación interrumpida (por PID + hora de inicio, nunca por nombre) y recolecta lo que nada usa. En segundo plano; nunca lanza.
+        var presentations = Task.Run(() => _services.GetRequiredService<Presentations.PresentationStartup>().RunAsync(_services.GetRequiredService<Media.MediaLibraryMaintenance>().FirstRun, ct), CancellationToken.None);
+        _background = [.. pump, startup, db, backup, media, presentations];
     }
 
     private void OnMainClosing()

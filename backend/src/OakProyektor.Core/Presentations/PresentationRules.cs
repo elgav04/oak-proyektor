@@ -30,6 +30,7 @@ public static class ConversionErrorCodes
     public const string OriginalMissing = "presentation.originalMissing";
     public const string EmptyPresentation = "presentation.emptyPresentation";
     public const string AlreadyImported = "presentation.alreadyImported";
+    public const string ImportFailed = "presentation.importFailed";
 }
 
 /// <summary>Los textos en español (nunca citan nombres ni rutas del operador). Los de PowerPoint terminan SIEMPRE con la salida del PDF, salvo el de «PowerPoint abierto», que dice exactamente qué hacer.</summary>

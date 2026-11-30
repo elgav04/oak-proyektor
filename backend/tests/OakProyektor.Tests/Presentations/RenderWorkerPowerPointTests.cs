@@ -1,3 +1,4 @@
+#pragma warning disable CA1416   // solo Windows: estas pruebas usan el registro y COM de PowerPoint
 using System.Diagnostics;
 using OakProyektor.Core.Presentations;
 
@@ -133,7 +134,7 @@ public sealed class RenderWorkerPowerPointTests : IClassFixture<RenderWorkerPowe
             Assert.Empty(run.Slides);
             Assert.DoesNotContain(run.Events, e => e.Event == "powerpoint");                          // ni siquiera creó un objeto de PowerPoint
             Assert.True(PowerPointFixtures.IsOwn(pid, ticks), "el PowerPoint abierto debe seguir vivo e intacto");
-            Assert.Equal(1, Process.GetProcessesByName("POWERPNT").Length);
+            Assert.Single(Process.GetProcessesByName("POWERPNT"));
         }
         finally
         {

@@ -1,3 +1,4 @@
+#pragma warning disable CA1416   // solo Windows: estas pruebas usan el registro y COM de PowerPoint
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
