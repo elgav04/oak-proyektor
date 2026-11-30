@@ -174,10 +174,12 @@ public sealed class HiddenMediaRowsTests : IAsyncLifetime
         var slide = await HiddenAsync("diapositiva-5");
         var video = await VisibleVideoAsync("Video sintético");
 
-        var ex = Assert.Throws<IpcException>(() => MediaIpc.Require(_media.GetAsync(slide, default).GetAwaiter().GetResult()));
+        var slideRow = await _media.GetAsync(slide, default);
+        var videoRow = await _media.GetAsync(video, default);
+        var ex = Assert.Throws<IpcException>(() => MediaIpc.Require(slideRow));
         Assert.Equal(MediaErrorCodes.ManagedByPresentation, ex.Code);
         Assert.Equal(MediaErrorCodes.NotFound, Assert.Throws<IpcException>(() => MediaIpc.Require(null)).Code);
-        Assert.Equal(video, MediaIpc.Require(_media.GetAsync(video, default).GetAwaiter().GetResult()).Id);
+        Assert.Equal(video, MediaIpc.Require(videoRow).Id);
 
         // Y el handler real de «media.get».
         var handler = new MediaGetHandler(_media, storage);

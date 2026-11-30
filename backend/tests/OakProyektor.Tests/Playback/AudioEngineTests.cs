@@ -83,14 +83,14 @@ public class AudioEngineTests : IDisposable
     }
 
     [Fact]
-    public void Resuming_without_the_church_device_connected_fails_and_with_it_back_the_operator_resumes_where_it_stopped()
+    public async Task Resuming_without_the_church_device_connected_fails_and_with_it_back_the_operator_resumes_where_it_stopped()
     {
         _settings = _settings with { ChurchDeviceId = Usb.Id };
         Play();
         _backend.Playbacks[0].PositionMs = 9_000;
         _devices.Disconnect(Usb.Id);
 
-        _engine.Resume(2, 300).Wait(TimeSpan.FromSeconds(5));   // ya no lanza: la reapertura va en el pool y el fallo queda en el estado de la pista
+        await _engine.Resume(2, 300).WaitAsync(TimeSpan.FromSeconds(5));   // ya no lanza: la reapertura va en el pool y el fallo queda en el estado de la pista
         Assert.Equal(AudioErrorCodes.DeviceNotFound, _engine.Snapshot()!.ErrorCode);
         Assert.Equal(AudioTrackPhase.DeviceLost, _engine.Snapshot()!.Phase);
         Assert.Single(_backend.Opened);
@@ -99,7 +99,7 @@ public class AudioEngineTests : IDisposable
         Assert.Equal(AudioTrackPhase.DeviceLost, _engine.Snapshot()!.Phase);
         Assert.Single(_backend.Opened);
 
-        Assert.True(_engine.Resume(3, 300).Wait(TimeSpan.FromSeconds(5)));   // el operador decide
+        await _engine.Resume(3, 300).WaitAsync(TimeSpan.FromSeconds(5));   // el operador decide
         Assert.Equal(2, _backend.Opened.Count);
         Assert.Equal(Usb.Id, _backend.Opened[1].DeviceId);
         Assert.Contains("seek:9000", _backend.Playbacks[1].Calls);
@@ -197,12 +197,12 @@ public class AudioEngineTests : IDisposable
     }
 
     [Fact]
-    public void The_end_of_the_track_marks_it_ended_and_resuming_starts_it_again_from_zero()
+    public async Task The_end_of_the_track_marks_it_ended_and_resuming_starts_it_again_from_zero()
     {
         Play();
         _backend.Playbacks[0].Raise(PlaybackEndReason.Finished);
         Assert.Equal(AudioTrackPhase.Ended, _engine.Snapshot()!.Phase);
-        Assert.True(_engine.Resume(2, 100).Wait(TimeSpan.FromSeconds(5)));
+        await _engine.Resume(2, 100).WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(2, _backend.Opened.Count);
         Assert.DoesNotContain(_backend.Playbacks[1].Calls, c => c.StartsWith("seek", StringComparison.Ordinal));
         Assert.Equal(AudioTrackPhase.Playing, _engine.Snapshot()!.Phase);
