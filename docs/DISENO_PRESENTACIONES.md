@@ -21,6 +21,15 @@ Objetivo: proyectar en un culto las diapositivas de una presentación (PowerPoin
 8. **Tamaño típico: hasta 15 diapositivas, algunas con imágenes.** Topes con margen (**100 diapositivas y 100 MiB**); el tiempo límite según lo medido en S2 y S3. Una presentación de 15 diapositivas con fotos debe importarse en pocos segundos.
 9. LibreOffice descartado. Fuera de la v1: animaciones, transiciones, video incrustado y texto editable.
 
+### Respuestas del usuario a las preguntas abiertas (2026-11-29, segunda ronda; tampoco se reabren)
+
+1. **Versión de PowerPoint de la iglesia: Microsoft Office 2019**, la misma de los spikes (16.0.19127). Se diseña y se prueba para esa versión. **La versión detectada (`Application.Version` y `Build`, solo números) se guarda en el registro de CADA importación** (sin rutas ni nombres), para poder explicar un fallo ligado a una actualización de Office.
+2. **Se importa en el mismo equipo que proyecta.** No hace falta soportar importar en un equipo y copiar `media\` a otro (esa copia sigue funcionando por la cuarentena y «Verificar biblioteca», pero no se diseña para ella).
+3. **Espera de ≈ 2,5 s** a que salga el `POWERPNT` propio: aprobada.
+4. **Topes (100 diapositivas, 100 MiB) y tiempos límite provisionales: aprobados.** Se esperan pocas decenas de presentaciones de unas 15 diapositivas (≈ 1–3 GB como mucho con los originales).
+5. **Las decisiones propias del §8** (PDF con contraseña sin pedir clave, transición de 200 ms, etc.): aprobadas.
+6. **Mensaje con PowerPoint abierto, exactamente:** «Cierra PowerPoint (guarda tus cambios) y vuelve a importar». **Nunca se cierra por el operador.**
+
 ## Decisiones de diseño derivadas
 
 | # | Decisión | Por qué |
@@ -230,7 +239,7 @@ Todo va por el carril LENTO; el handler de `presentation.import` solo valida lo 
 Todo en el hijo, en un hilo STA propio, con COM de enlace tardío. **Reglas** (todas verificadas en S3 salvo que se indique):
 
 1. **Detección sin lanzar nada**: `presentation.getCapabilities` lee el registro (`HKCR\PowerPoint.Application\CLSID` → `LocalServer32` → que `POWERPNT.EXE` exista; la versión sale de la versión del ejecutable) una vez en segundo plano al arrancar. Es solo una pista: lo que decide es el intento real. «Instalado» no garantiza que funcione (activación de Office, licencia): para eso están el vigilante (regla 4) y los tiempos límite.
-2. **Si ya hay un `POWERPNT` en ejecución, la importación SE RECHAZA** (`presentation.powerPointBusy`) antes de crear nada: «PowerPoint está abierto. **Ciérralo** (todas sus ventanas; si no ves ninguna, ciérralo desde el Administrador de tareas) y vuelve a importar, o **exporta la presentación a PDF desde PowerPoint (Archivo → Exportar → PDF) e impórtala.**» **No se usa esa instancia, no se cierra y no se mata nada** (S3: COM se engancha a la instancia abierta y `Quit()` la cierra entera con los documentos del operador). Solo se arranca una instancia propia cuando no hay ninguna, y solo esa se cierra.
+2. **Si ya hay un `POWERPNT` en ejecución, la importación SE RECHAZA** (`presentation.powerPointBusy`) antes de crear nada: «PowerPoint está abierto. **Cierra PowerPoint (guarda tus cambios) y vuelve a importar.**» (Si no se ve ninguna ventana, el mensaje añade: «Si no ves ninguna ventana, finaliza Microsoft PowerPoint desde el Administrador de tareas».) **La aplicación NUNCA lo cierra por el operador:** no se usa esa instancia, no se cierra y no se mata nada (S3: COM se engancha a la instancia abierta y `Quit()` la cierra entera con los documentos del operador). Solo se arranca una instancia propia cuando no hay ninguna, y solo esa se cierra.
 3. **Solo lectura, sin ventanas y sin macros**: `Application.AutomationSecurity = 3` (se lee de vuelta) y `DisplayAlerts = 1` ANTES de abrir; `Presentations.Open(ruta, ReadOnly: -1, Untitled: -1, WithWindow: 0)`; nunca `Visible = true`. Se abre una **copia sin título** (PowerPoint informa `ReadOnly = 0` por eso): el original no se modifica ni queda bloqueado (verificado por SHA-256). La automatización no usa la vista protegida: un archivo de internet se abre igual (verificado).
 4. **Vigilante de ventanas (D8)**: un hilo del hijo mira cada 10 ms si el `POWERPNT` propio tiene alguna ventana visible. Si aparece una (diálogo de contraseña, de reparación, de activación…), **mata esa instancia** y la importación falla con `presentation.powerPointNeedsAttention` («PowerPoint necesita atención (contraseña, reparación del archivo o activación) y no se puede importar. Exporta la presentación a PDF… e impórtala»). Verificado con `.pptx` y `.ppt` con contraseña: el diálogo estuvo visible ≈ 35–200 ms. Una importación correcta nunca muestra ventanas.
 5. **Exportar**: por cada diapositiva `Slide.Export(ruta, "PNG", ancho, alto)` con el tamaño de §2 (no `Presentation.Export` de todo, para tener progreso y poder abandonar entre diapositivas). **Las diapositivas ocultas** (`SlideShowTransition.Hidden`) **se omiten** y se informa «Se omitieron 3 diapositivas ocultas» (decisión 6; `SkippedHidden` en la base). Si TODAS están ocultas → `presentation.emptyPresentation`.
@@ -542,23 +551,21 @@ Con el elemento activo de tipo presentación (se amplía el mapa único `control
 7. **Recodificación a JPEG** de las imágenes que pasen de 3 MiB en PNG.
 8. **Nombre en la lista**: «Presentación».
 
-### Preguntas abiertas para ti
+### Preguntas abiertas
 
-1. ¿Qué **versión de PowerPoint** tiene el equipo de la iglesia y es el mismo que usarás para importar? Los spikes se hicieron con 16.0.19127 (Office 2019). Si es Office 2013/2016 también debería servir; con una Microsoft 365 reciente, también, pero no se probó.
-2. ¿Se **importa desde el mismo equipo** que proyecta, o desde otro (y se copia `media\`)? Cambia lo que importa el aviso de cuarentena y la regla de «PowerPoint ya abierto».
-3. ¿Aceptas la **espera de ≈ 2,5 s** tras exportar a que el `POWERPNT` propio salga (total 5–6 s para 15 diapositivas)? Se podría informar «listo» antes, pero el cierre seguiría ocupando la puerta de la biblioteca.
-4. ¿Cuántas **presentaciones** tendrás en la biblioteca (decenas, cientos)? Con originales conservados, 100 MiB por presentación en el peor caso son 10 GB por cada 100.
-5. Los límites (100 diapositivas, 100 MiB) y los tiempos límite de §1.3, ¿te parecen bien?
-
+Ninguna: las cinco de la ronda anterior están respondidas (ver «Respuestas del usuario a las preguntas abiertas» arriba).
 ---
 
 ## 9. Plan de implementación por etapas (commits pequeños; cada etapa deja el árbol verde, se compila y prueba antes de seguir, y se informa por separado con **qué se verificó** y **qué no se pudo verificar**)
 
 **Etapa 0 — Spikes S1–S5: HECHA (2026-11-29).** Código en `tools/spikes/presentaciones/` (commit propio); resultados en este documento. Nada de la aplicación se tocó.
 
-**Etapa 1 — Datos (sin interfaz).**
-1. Migración 15 (borrador validado en S4: triggers, `MediaItems` con `DOCUMENT` y `Source`, `Presentations`, `PresentationSlides.MediaId`) + hash en `MigrationHashTests` + `PresentationMigrationTests` sobre una base v14 real. *Commit.*
-2. Modelo y repositorio de presentaciones (`Core`/`Data`): alta transaccional con reutilización por SHA-256 y original conservado, lectura, renombrar, borrar con recolección; `MediaItemKind.Document`, el filtro `Source` en `media.list`/`get`/`rename`/`move`/`delete` y `media.managedByPresentation`. Pruebas, incluidas «Verificar biblioteca» y «restaurar una base anterior». *Commit.*
+**Etapa 1 — Datos (sin interfaz): HECHA (2026-11-29).**
+1. Migración 15 (`0015_Presentations.sql`: triggers soltados y recreados idénticos, `MediaItems` con `DOCUMENT` y `Source`, `Presentations`, `PresentationSlides.MediaId`) + hash fijado + versiones esperadas de las pruebas existentes. *Commit `a7c5c41`.*
+2. Pruebas de la migración sobre una base v14 con datos de TODOS los módulos (`PresentationMigrationTests`): ninguna fila se pierde ni cambia, triggers e índices idénticos, claves foráneas conectadas, respaldo previo idéntico y restaurable. Validadas con mutaciones. *Commit `1b96f08`.*
+3. Filas ocultas en la biblioteca: `Source`/`IsDocument` en `MediaItem`, `media.managedByPresentation`, `media.list` y totales sin lo oculto, renombrar/mover/borrar/verificar/miniatura/fondo/lista/`media.get` rechazados, y la imagen importada que ya era diapositiva pasa a la biblioteca (`PromoteToImportAsync`). **El enum `MediaItemKind` NO cambia** (no se toca el protocolo antes de la v20): el original sale como `Image` con `IsDocument = true`. *Commit `4f163c8`.*
+4. Modelo (`Core.Presentations`) y repositorio (`PresentationRepository`): alta atómica con original y reutilización por SHA-256, actualizar conservando el Id, renombrar, borrar (elementos de listas «faltantes» y contados), recolección que no toca la biblioteca ni lo protegido, miniaturas; se retiran los tipos heredados sin uso de la migración 1. *Commit `5a61190`.*
+5. «Verificar biblioteca» y cuarentena con presentaciones (faltantes que se reflejan, archivos que vuelven, restaurar una base anterior). *Commit `32811a3`.*
 
 **Etapa 2 — Conversión (el hijo, las DOS rutas).**
 3. Proyecto `OakProyektor.RenderWorker` con el esquema de S1 (referencia con `SkipGetTargetFrameworkProperties`, destinos de copia en `build` y `publish`), contrato de líneas, planificador de tamaños y **ruta PDF** (`--pdf`: el código de S2); el escritor de PDF sintético en los tests; pruebas con el hijo real. *Commit.*
