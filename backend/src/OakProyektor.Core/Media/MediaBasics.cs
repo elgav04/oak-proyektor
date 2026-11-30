@@ -12,6 +12,9 @@ public enum MediaItemKind { Video, Audio, Image }
 /// </summary>
 public enum MediaStatus { Pending, Ok, Unsupported, Missing }
 
+/// <summary>De dónde sale una fila de la biblioteca (migración 15). <c>Import</c> = la importó el operador; <c>Presentation</c> = una diapositiva convertida o el original de una presentación: OCULTA en la biblioteca y gestionada solo por el módulo de presentaciones.</summary>
+public enum MediaSource { Import, Presentation }
+
 /// <summary>Fallo esperado del módulo de medios. El mensaje NUNCA cita nombres ni rutas del operador.</summary>
 public sealed class MediaException(string code, string message, Exception? inner = null) : Exception(message, inner)
 {
@@ -45,6 +48,8 @@ public static class MediaErrorCodes
     public const string InvalidThumbnail = "media.invalidThumbnail";
     public const string ImportFailed = "media.importFailed";
     public const string Cancelled = "media.cancelled";
+    /// <summary>La fila es una diapositiva (o el original) de una presentación: la biblioteca no la muestra ni la deja renombrar, mover, borrar ni usar.</summary>
+    public const string ManagedByPresentation = "media.managedByPresentation";
 }
 
 public static class MediaLimits
@@ -70,7 +75,8 @@ public static class MediaLimits
 public sealed record MediaItem(
     long Id, MediaItemKind Kind, string Name, long? FolderId, string OriginalFileName, string Ext, long Bytes, string Sha256,
     long? DurationMs, int? Width, int? Height, string? Container, string? VideoCodec, string? AudioCodec, bool HasAudio,
-    MediaStatus Status, string? StatusCode, bool HasThumbnail, int Revision, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+    MediaStatus Status, string? StatusCode, bool HasThumbnail, int Revision, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
+    MediaSource Source = MediaSource.Import, bool IsDocument = false);
 
 public sealed record MediaFolder(long Id, string Name, int ItemCount);
 
@@ -141,6 +147,7 @@ public static class MediaRules
         MediaErrorCodes.Duplicate => "Ese archivo ya está en la biblioteca.",
         MediaErrorCodes.NotFound => "El elemento no existe (puede que se haya borrado).",
         MediaErrorCodes.MissingFile => "El archivo de este elemento ya no está en el disco.",
+        MediaErrorCodes.ManagedByPresentation => "Este archivo forma parte de una presentación: se gestiona desde la pestaña «Presentaciones».",
         _ => "Error en la biblioteca de medios.",
     };
 }

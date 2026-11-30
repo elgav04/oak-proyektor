@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging;
 using OakProyektor.App.Audio;
 using OakProyektor.App.Media;
 using OakProyektor.Core;
@@ -47,7 +47,7 @@ internal sealed class MediaPlayHandler(
         if (r.Origin is not null && r.Origin.ItemType != SlideOrigin.Media) throw PlaybackIpc.Invalid("El origen de un medio debe ser de tipo «media».");
         if (r.OnEnd == ForegroundEndAction.Next && r.Origin is null) throw PlaybackIpc.Invalid("«Seguir con el siguiente» solo existe para un elemento de una lista.");
 
-        var item = await MediaIpc.RunAsync(() => media.GetAsync(r.MediaId, cancellationToken)).ConfigureAwait(false) ?? throw new IpcException(MediaErrorCodes.NotFound, MediaRules.MessageFor(MediaErrorCodes.NotFound));
+        var item = MediaIpc.Require(await MediaIpc.RunAsync(() => media.GetAsync(r.MediaId, cancellationToken)).ConfigureAwait(false));
         if (item.Kind == MediaItemKind.Image) throw new IpcException(ForegroundErrorCodes.NotPlayable, "Una imagen no se reproduce: úsala como fondo.");
         if (item.Status == MediaStatus.Missing) throw new IpcException(MediaErrorCodes.MissingFile, MediaRules.MessageFor(MediaErrorCodes.MissingFile));
         if (item.Status == MediaStatus.Unsupported) throw new IpcException(item.StatusCode ?? MediaErrorCodes.DecodeFailed, MediaRules.MessageFor(item.StatusCode ?? MediaErrorCodes.DecodeFailed));

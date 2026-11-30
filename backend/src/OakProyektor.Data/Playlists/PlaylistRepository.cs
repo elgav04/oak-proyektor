@@ -168,7 +168,8 @@ public sealed class PlaylistRepository(
             if (prepared.ItemType == PlaylistItemTypes.Media)
             {
                 // El título instantánea sale del medio; una imagen no se reproduce, y un medio que no existe no crea un elemento que nace «faltante».
-                var media = await c.QuerySingleOrDefaultAsync<MediaRow>(Write("SELECT Kind, Name FROM MediaItems WHERE Id = @MediaId", new { prepared.MediaId }, tx, cancellationToken)).ConfigureAwait(false)
+                // Las diapositivas y los originales de presentaciones (Source = 'PRESENTATION', migración 15) no son de la biblioteca: para este comando no existen.
+                var media = await c.QuerySingleOrDefaultAsync<MediaRow>(Write("SELECT Kind, Name FROM MediaItems WHERE Id = @MediaId AND Source = 'IMPORT'", new { prepared.MediaId }, tx, cancellationToken)).ConfigureAwait(false)
                     ?? throw new PlaylistException(PlaylistErrorCodes.InvalidRequest, "El medio que se quiere añadir no existe en la biblioteca.");
                 if (media.Kind == "IMAGE") throw new PlaylistException(PlaylistErrorCodes.InvalidRequest, "Una imagen no se reproduce desde la lista: solo videos y audios.");
                 title = media.Name;

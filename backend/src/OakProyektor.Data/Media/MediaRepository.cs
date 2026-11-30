@@ -22,6 +22,8 @@ public interface IMediaRepository
     Task<MediaItem> InsertAsync(NewMediaItem item, CancellationToken ct);
     Task<MediaItem> RenameAsync(long id, string name, CancellationToken ct);
     Task<MediaItem> MoveAsync(long id, long? folderId, CancellationToken ct);
+    /// <summary>Una imagen de presentación cuyo contenido el operador acaba de importar pasa a ser de la biblioteca (ver la implementación).</summary>
+    Task<MediaItem> PromoteToImportAsync(long id, string name, long? folderId, CancellationToken ct);
     Task<MediaDeleteResult> DeleteAsync(long id, CancellationToken ct);
     /// <summary>Resultado de la verificación en el navegador: duración y dimensiones reales y estado (<c>Ok</c> o <c>Unsupported</c> con su código).</summary>
     Task<MediaItem> ApplyProbeAsync(long id, bool ok, long? durationMs, int? width, int? height, string? failureCode, CancellationToken ct);
@@ -51,13 +53,13 @@ public sealed class MediaRepository(
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
     private const string Columns =
-        "Id, Kind, Name, FolderId, OriginalFileName, Ext, Bytes, Sha256, DurationMs, Width, Height, Container, VideoCodec, AudioCodec, HasAudio, Status, StatusCode, HasThumbnail, Revision, CreatedAt, UpdatedAt";
+        "Id, Kind, Name, FolderId, OriginalFileName, Ext, Bytes, Sha256, DurationMs, Width, Height, Container, VideoCodec, AudioCodec, HasAudio, Status, StatusCode, HasThumbnail, Revision, CreatedAt, UpdatedAt, Source";
 
     public async Task<MediaListResult> ListAsync(MediaQuery query, CancellationToken ct)
     {
         await using var c = await connections.OpenWhenReadyAsync(readiness, ct).ConfigureAwait(false);
         var limit = Math.Clamp(query.Limit, 1, MediaLimits.MaxListed);
-        var where = new List<string>();
+        var where = new List<string> { "Source = 'IMPORT'" };   // las diapositivas y los originales de las presentaciones (migración 15) NO son de la biblioteca: no se listan ni se cuentan
         await using var cmd = c.CreateCommand();
         if (query.OnlyUnfiled) where.Add("FolderId IS NULL");
         else if (query.FolderId is { } f) { where.Add("FolderId = @folder"); cmd.Parameters.AddWithValue("@folder", f); }
@@ -73,12 +75,12 @@ public sealed class MediaRepository(
         var folders = new List<MediaFolder>();
         await using (var fc = c.CreateCommand())
         {
-            fc.CommandText = "SELECT f.Id, f.Name, (SELECT COUNT(*) FROM MediaItems i WHERE i.FolderId = f.Id) FROM MediaFolders f ORDER BY f.Name COLLATE NOCASE, f.Id";
+            fc.CommandText = "SELECT f.Id, f.Name, (SELECT COUNT(*) FROM MediaItems i WHERE i.FolderId = f.Id AND i.Source = 'IMPORT') FROM MediaFolders f ORDER BY f.Name COLLATE NOCASE, f.Id";
             await using var r = await fc.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await r.ReadAsync(ct).ConfigureAwait(false)) folders.Add(new MediaFolder(r.GetInt64(0), r.GetString(1), (int)r.GetInt64(2)));
         }
         await using var tc = c.CreateCommand();
-        tc.CommandText = "SELECT COUNT(*), COALESCE(SUM(Bytes), 0) FROM MediaItems";
+        tc.CommandText = "SELECT COUNT(*), COALESCE(SUM(Bytes), 0) FROM MediaItems WHERE Source = 'IMPORT'";
         await using var tr = await tc.ExecuteReaderAsync(ct).ConfigureAwait(false);
         await tr.ReadAsync(ct).ConfigureAwait(false);
         return new MediaListResult(folders, [.. items.Take(limit)], truncated, (int)tr.GetInt64(0), tr.GetInt64(1));
@@ -137,8 +139,8 @@ public sealed class MediaRepository(
         WriteAsync(async (c, tx) =>
         {
             var clean = MediaRules.NormalizeName(name);
-            var rows = await c.ExecuteAsync(Write("UPDATE MediaItems SET Name = @clean, Revision = Revision + 1, UpdatedAt = @now WHERE Id = @id", new { clean, now = Stamp(_clock.GetUtcNow()), id }, tx, ct)).ConfigureAwait(false);
-            if (rows == 0) throw NotFound();
+            var rows = await c.ExecuteAsync(Write("UPDATE MediaItems SET Name = @clean, Revision = Revision + 1, UpdatedAt = @now WHERE Id = @id AND Source = 'IMPORT'", new { clean, now = Stamp(_clock.GetUtcNow()), id }, tx, ct)).ConfigureAwait(false);
+            if (rows == 0) throw await NotFoundOrManagedAsync(c, tx, id, ct).ConfigureAwait(false);
             return (await ReadOneAsync(c, tx, "Id = @v", id, ct).ConfigureAwait(false))!;
         }, "renombrar un medio", ct);
 
@@ -148,8 +150,8 @@ public sealed class MediaRepository(
             await LockAsync(c, tx, ct).ConfigureAwait(false);
             if (folderId is { } f && await c.ExecuteScalarAsync<long>(Write("SELECT COUNT(*) FROM MediaFolders WHERE Id = @f", new { f }, tx, ct)).ConfigureAwait(false) == 0)
                 throw new MediaException(MediaErrorCodes.FolderNotFound, "La carpeta no existe.");
-            var rows = await c.ExecuteAsync(Write("UPDATE MediaItems SET FolderId = @folderId, Revision = Revision + 1, UpdatedAt = @now WHERE Id = @id", new { folderId, now = Stamp(_clock.GetUtcNow()), id }, tx, ct)).ConfigureAwait(false);
-            if (rows == 0) throw NotFound();
+            var rows = await c.ExecuteAsync(Write("UPDATE MediaItems SET FolderId = @folderId, Revision = Revision + 1, UpdatedAt = @now WHERE Id = @id AND Source = 'IMPORT'", new { folderId, now = Stamp(_clock.GetUtcNow()), id }, tx, ct)).ConfigureAwait(false);
+            if (rows == 0) throw await NotFoundOrManagedAsync(c, tx, id, ct).ConfigureAwait(false);
             return (await ReadOneAsync(c, tx, "Id = @v", id, ct).ConfigureAwait(false))!;
         }, "mover un medio", ct);
 
@@ -159,6 +161,7 @@ public sealed class MediaRepository(
             await LockAsync(c, tx, ct).ConfigureAwait(false);
             var item = await ReadOneAsync(c, tx, "Id = @v", id, ct).ConfigureAwait(false);
             if (item is null) return new MediaDeleteResult(false, null, null, false);
+            if (item.Source != MediaSource.Import) throw Managed();   // una diapositiva o un original: solo el módulo de presentaciones los borra
             // v19: un medio que es el fondo propio de canciones NO se borra (la canción perdería su fondo en silencio). Los elementos de LISTAS sí: quedan «faltantes» con su título (como una canción borrada).
             var songs = await c.ExecuteScalarAsync<long>(Write("SELECT COUNT(*) FROM Songs WHERE BackgroundMediaId = @id", new { id }, tx, ct)).ConfigureAwait(false);
             if (songs > 0)
@@ -173,6 +176,7 @@ public sealed class MediaRepository(
         {
             await LockAsync(c, tx, ct).ConfigureAwait(false);
             var current = await ReadOneAsync(c, tx, "Id = @v", id, ct).ConfigureAwait(false) ?? throw NotFound();
+            if (current.Source != MediaSource.Import) throw Managed();
             // Lo que ya sabía la sonda de cabeceras se conserva si el navegador no lo dice; un aviso previo (HEVC…) se conserva si todo fue bien.
             var status = ok ? "OK" : "UNSUPPORTED";
             var code = ok ? current.StatusCode : failureCode ?? MediaErrorCodes.DecodeFailed;
@@ -185,10 +189,30 @@ public sealed class MediaRepository(
     public Task SetThumbnailAsync(long id, bool has, CancellationToken ct) =>
         WriteAsync(async (c, tx) =>
         {
-            var rows = await c.ExecuteAsync(Write("UPDATE MediaItems SET HasThumbnail = @has, Revision = Revision + 1, UpdatedAt = @now WHERE Id = @id", new { has = has ? 1 : 0, now = Stamp(_clock.GetUtcNow()), id }, tx, ct)).ConfigureAwait(false);
-            if (rows == 0) throw NotFound();
+            var rows = await c.ExecuteAsync(Write("UPDATE MediaItems SET HasThumbnail = @has, Revision = Revision + 1, UpdatedAt = @now WHERE Id = @id AND Source = 'IMPORT'", new { has = has ? 1 : 0, now = Stamp(_clock.GetUtcNow()), id }, tx, ct)).ConfigureAwait(false);
+            if (rows == 0) throw await NotFoundOrManagedAsync(c, tx, id, ct).ConfigureAwait(false);
             return 0;
         }, "guardar la miniatura de un medio", ct);
+
+    /// <summary>
+    /// El operador importa una imagen cuyo contenido ya existe como DIAPOSITIVA de una presentación (el hash es único): en vez de «ya está» apuntando a una fila oculta, la fila PASA a ser de la
+    /// biblioteca (visible, con el nombre y la carpeta pedidos). Desde entonces la recolección de las presentaciones no la toca. Un original (documento) no se puede promover.
+    /// </summary>
+    public Task<MediaItem> PromoteToImportAsync(long id, string name, long? folderId, CancellationToken ct) =>
+        WriteAsync(async (c, tx) =>
+        {
+            var clean = MediaRules.NormalizeName(name);
+            await LockAsync(c, tx, ct).ConfigureAwait(false);
+            var current = await ReadOneAsync(c, tx, "Id = @v", id, ct).ConfigureAwait(false) ?? throw NotFound();
+            if (current.Source == MediaSource.Import) return current;
+            if (current.IsDocument) throw Managed();
+            if (folderId is { } f && await c.ExecuteScalarAsync<long>(Write("SELECT COUNT(*) FROM MediaFolders WHERE Id = @f", new { f }, tx, ct)).ConfigureAwait(false) == 0)
+                throw new MediaException(MediaErrorCodes.FolderNotFound, "La carpeta no existe.");
+            await c.ExecuteAsync(Write("UPDATE MediaItems SET Source = 'IMPORT', Name = @clean, FolderId = @folderId, Revision = Revision + 1, UpdatedAt = @now WHERE Id = @id AND Source = 'PRESENTATION'",
+                new { clean, folderId, now = Stamp(_clock.GetUtcNow()), id }, tx, ct)).ConfigureAwait(false);
+            _logger.LogInformation("Medio {MediaId} pasa de una presentación a la biblioteca", id);
+            return (await ReadOneAsync(c, tx, "Id = @v", id, ct).ConfigureAwait(false))!;
+        }, "pasar una imagen de una presentación a la biblioteca", ct);
 
     public Task SetStatusAsync(IReadOnlyCollection<long> ids, MediaStatus status, string? code, CancellationToken ct) =>
         WriteAsync(async (c, tx) =>
@@ -274,11 +298,17 @@ public sealed class MediaRepository(
     }
 
     private static MediaException NotFound() => new(MediaErrorCodes.NotFound, MediaRules.MessageFor(MediaErrorCodes.NotFound));
+    private static MediaException Managed() => new(MediaErrorCodes.ManagedByPresentation, MediaRules.MessageFor(MediaErrorCodes.ManagedByPresentation));
+
+    /// <summary>Una escritura que no tocó ninguna fila: o no existe, o es de una presentación (se distingue para dar el mensaje justo).</summary>
+    private async Task<MediaException> NotFoundOrManagedAsync(SqliteConnection c, SqliteTransaction tx, long id, CancellationToken ct) =>
+        await c.ExecuteScalarAsync<long>(Write("SELECT COUNT(*) FROM MediaItems WHERE Id = @id", new { id }, tx, ct)).ConfigureAwait(false) > 0 ? Managed() : NotFound();
 
     private static string EscapeLike(string s) => s.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
 
     public static string KindName(MediaItemKind k) => k switch { MediaItemKind.Video => "VIDEO", MediaItemKind.Audio => "AUDIO", _ => "IMAGE" };
     public static string StatusName(MediaStatus s) => s switch { MediaStatus.Pending => "PENDING", MediaStatus.Ok => "OK", MediaStatus.Unsupported => "UNSUPPORTED", _ => "MISSING" };
+    // Un documento (el original de una presentación, Kind = 'DOCUMENT') NO es de la biblioteca: sale como Image con IsDocument = true (el enum del protocolo no cambia hasta la v20) y nunca se muestra.
     private static MediaItemKind KindOf(string s) => s switch { "VIDEO" => MediaItemKind.Video, "AUDIO" => MediaItemKind.Audio, _ => MediaItemKind.Image };
     private static MediaStatus StatusOf(string s) => s switch { "OK" => MediaStatus.Ok, "UNSUPPORTED" => MediaStatus.Unsupported, "MISSING" => MediaStatus.Missing, _ => MediaStatus.Pending };
 
@@ -292,6 +322,7 @@ public sealed class MediaRepository(
         long? L(int i) => r.IsDBNull(i) ? null : r.GetInt64(i);
         return new MediaItem(r.GetInt64(0), KindOf(r.GetString(1)), r.GetString(2), L(3), r.GetString(4), r.GetString(5), r.GetInt64(6), r.GetString(7),
             L(8), L(9) is { } w ? (int)w : null, L(10) is { } h ? (int)h : null, S(11), S(12), S(13), r.GetInt64(14) != 0, StatusOf(r.GetString(15)), S(16), r.GetInt64(17) != 0,
-            (int)r.GetInt64(18), ParseTime(r.GetString(19)), ParseTime(r.GetString(20)));
+            (int)r.GetInt64(18), ParseTime(r.GetString(19)), ParseTime(r.GetString(20)),
+            r.GetString(21) == "PRESENTATION" ? MediaSource.Presentation : MediaSource.Import, r.GetString(1) == "DOCUMENT");
     }
 }

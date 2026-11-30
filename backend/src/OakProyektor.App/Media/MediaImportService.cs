@@ -116,6 +116,15 @@ internal sealed class MediaImportService(
 
             if (await repository.FindByShaAsync(copied.Sha256!, ct).ConfigureAwait(false) is { } existing)
             {
+                if (existing.Source == MediaSource.Presentation && !existing.IsDocument)
+                {
+                    // El contenido ya existe como DIAPOSITIVA (fila oculta): «ya está» apuntaría a algo que el operador no ve. La fila pasa a ser de la biblioteca, con el nombre y la carpeta pedidos.
+                    var promoted = await repository.PromoteToImportAsync(existing.Id, string.IsNullOrWhiteSpace(p.Name) ? MediaRules.NameFromFile(source.OriginalFileName) : MediaRules.NormalizeName(p.Name), p.FolderId, ct).ConfigureAwait(false);
+                    logger.LogInformation("Importación {ImportId} terminada: medio {MediaId} (era una diapositiva)", importId, promoted.Id);
+                    Finish(importId, true, null, null, mediaId: promoted.Id, warningCode: promoted.StatusCode);
+                    outbox.Publish(IpcEnvelope.Create(IpcKind.Event, IpcTypes.MediaChanged, new MediaChangedPayload(importId, "added", promoted.Id, 0)), Targets.Control);
+                    return;
+                }
                 Finish(importId, false, MediaErrorCodes.Duplicate, MediaRules.MessageFor(MediaErrorCodes.Duplicate), duplicate: existing);
                 return;
             }

@@ -215,7 +215,7 @@ public sealed class SongRepository(
         var id = await c.ExecuteScalarAsync<long>(Write(
             """
             INSERT INTO Songs (Title, Author, Copyright, CcliNumber, Notes, UpdatedAt, BackgroundKind, BackgroundPath, BackgroundColor, BackgroundMuted, BackgroundMediaId)
-            VALUES (@Title, @Author, @Copyright, @Ccli, @Notes, @now, @BgKind, @BgPath, @BgColor, @BgMuted, (SELECT Id FROM MediaItems WHERE Id = @BgMediaId));
+            VALUES (@Title, @Author, @Copyright, @Ccli, @Notes, @now, @BgKind, @BgPath, @BgColor, @BgMuted, (SELECT Id FROM MediaItems WHERE Id = @BgMediaId AND Source = 'IMPORT'));
             SELECT last_insert_rowid();
             """, MetadataParameters(p, now), tx, ct)).ConfigureAwait(false);
         var arrangementId = await c.ExecuteScalarAsync<long>(Write(
@@ -283,7 +283,7 @@ public sealed class SongRepository(
             """
             UPDATE Songs SET Title = @Title, Author = @Author, Copyright = @Copyright, CcliNumber = @Ccli, Notes = @Notes, UpdatedAt = @now,
                              BackgroundKind = @BgKind, BackgroundPath = @BgPath, BackgroundColor = @BgColor, BackgroundMuted = @BgMuted,
-                             BackgroundMediaId = (SELECT Id FROM MediaItems WHERE Id = @BgMediaId),
+                             BackgroundMediaId = (SELECT Id FROM MediaItems WHERE Id = @BgMediaId AND Source = 'IMPORT'),
                              Revision = Revision + 1
             WHERE Id = @id AND Revision = @expected
             """, new { id, expected, p.Title, p.Author, p.Copyright, p.Ccli, p.Notes, now = Now(), p.BgKind, p.BgPath, p.BgColor, p.BgMuted, p.BgMediaId }, tx, ct)).ConfigureAwait(false);   // un fondo de la biblioteca que ya no existe queda sin fondo (la subconsulta da NULL)

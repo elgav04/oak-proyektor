@@ -23,6 +23,12 @@ internal static class MediaIpc
         catch (DatabaseUnavailableException ex) { throw new IpcException("database.unavailable", ex.Message, ex); }
     }
 
+    /// <summary>El elemento pedido por id debe existir y ser de la biblioteca: una diapositiva o un original de presentación (migración 15) no se consulta, no se usa de fondo ni se reproduce desde aquí.</summary>
+    public static MediaItem Require(MediaItem? item) =>
+        item is null ? throw new IpcException(MediaErrorCodes.NotFound, MediaRules.MessageFor(MediaErrorCodes.NotFound))
+        : item.Source != MediaSource.Import ? throw new IpcException(MediaErrorCodes.ManagedByPresentation, MediaRules.MessageFor(MediaErrorCodes.ManagedByPresentation))
+        : item;
+
     public static MediaItemDto Map(MediaItem i, MediaStorage storage)
     {
         var fileUrl = i.Status == MediaStatus.Missing ? null : MediaPathValidator.ToFileUrl(storage.FilePathFor(i));
@@ -55,7 +61,7 @@ internal sealed class MediaGetHandler(IMediaRepository media, MediaStorage stora
     public async Task<object?> HandleAsync(IpcEnvelope request, CancellationToken cancellationToken)
     {
         var id = request.GetPayload<MediaGetRequest>().Id;
-        var item = await MediaIpc.RunAsync(() => media.GetAsync(id, cancellationToken)).ConfigureAwait(false) ?? throw new IpcException(MediaErrorCodes.NotFound, MediaRules.MessageFor(MediaErrorCodes.NotFound));
+        var item = MediaIpc.Require(await MediaIpc.RunAsync(() => media.GetAsync(id, cancellationToken)).ConfigureAwait(false));
         return MediaIpc.Map(item, storage);
     }
 }
@@ -191,7 +197,7 @@ internal sealed class MediaReportProbeHandler(IMediaRepository media, MediaStora
     public async Task<object?> HandleAsync(IpcEnvelope request, CancellationToken cancellationToken)
     {
         var r = request.GetPayload<MediaReportProbePayload>();
-        var current = await MediaIpc.RunAsync(() => media.GetAsync(r.MediaId, cancellationToken)).ConfigureAwait(false) ?? throw new IpcException(MediaErrorCodes.NotFound, MediaRules.MessageFor(MediaErrorCodes.NotFound));
+        var current = MediaIpc.Require(await MediaIpc.RunAsync(() => media.GetAsync(r.MediaId, cancellationToken)).ConfigureAwait(false));
         if (current.Kind == MediaItemKind.Audio)
         {
             var path = storage.FilePathFor(current);
@@ -239,7 +245,7 @@ internal sealed class MediaSetThumbnailHandler(IMediaRepository media, MediaStor
             var probe = MediaProbe.Probe(ms, ".jpg");
             if (probe.Width is not > 0 or > 640 || probe.Height is not > 0 or > 360) throw new IpcException(MediaErrorCodes.InvalidThumbnail, "La miniatura no es un JPEG válido o es demasiado grande (máximo 640×360).");
         }
-        var item = await MediaIpc.RunAsync(() => media.GetAsync(r.MediaId, cancellationToken)).ConfigureAwait(false) ?? throw new IpcException(MediaErrorCodes.NotFound, MediaRules.MessageFor(MediaErrorCodes.NotFound));
+        var item = MediaIpc.Require(await MediaIpc.RunAsync(() => media.GetAsync(r.MediaId, cancellationToken)).ConfigureAwait(false));
         storage.EnsureDirectories();
         var path = storage.ThumbPathFor(item.Id);
         var temp = path + ".tmp";
@@ -275,7 +281,7 @@ internal sealed class MediaSetBackgroundHandler(IMediaRepository media, MediaSto
     {
         var r = request.GetPayload<MediaSetBackgroundPayload>();
         if (ContentValidator.ValidateTransition(r.TransitionMs, "Fondo") is { } badTransition) throw new IpcException("output.invalidContent", badTransition);
-        var item = await MediaIpc.RunAsync(() => media.GetAsync(r.MediaId, cancellationToken)).ConfigureAwait(false) ?? throw new IpcException(MediaErrorCodes.NotFound, MediaRules.MessageFor(MediaErrorCodes.NotFound));
+        var item = MediaIpc.Require(await MediaIpc.RunAsync(() => media.GetAsync(r.MediaId, cancellationToken)).ConfigureAwait(false));
         if (item.Kind == MediaItemKind.Audio) throw new IpcException(MediaErrorCodes.NotBackgroundable, "Una pista de audio no puede ser el fondo.");
         if (item.Status == MediaStatus.Missing) throw new IpcException(MediaErrorCodes.MissingFile, MediaRules.MessageFor(MediaErrorCodes.MissingFile));
         if (item.Status == MediaStatus.Unsupported) throw new IpcException(item.StatusCode ?? MediaErrorCodes.DecodeFailed, MediaRules.MessageFor(item.StatusCode ?? MediaErrorCodes.DecodeFailed));
