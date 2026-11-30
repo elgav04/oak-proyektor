@@ -41,6 +41,4 @@ public sealed record PlaylistItem(
     string? Note = null, bool ClearOnActivate = false,
     long? MediaId = null, string? MediaStartMode = null, string? MediaOnEnd = null, bool MediaLoop = false);
 
-public sealed record Presentation(long Id, string Title, string SourceType, DateTimeOffset CreatedAt);
-
-public sealed record PresentationSlide(long Id, long PresentationId, int SlideIndex, string? ImagePath, string ContentJson);
+// Las presentaciones (imágenes de diapositivas más el original conservado) viven en OakProyektor.Core.Presentations desde la migración 15.
