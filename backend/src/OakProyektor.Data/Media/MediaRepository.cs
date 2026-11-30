@@ -166,6 +166,10 @@ public sealed class MediaRepository(
             var songs = await c.ExecuteScalarAsync<long>(Write("SELECT COUNT(*) FROM Songs WHERE BackgroundMediaId = @id", new { id }, tx, ct)).ConfigureAwait(false);
             if (songs > 0)
                 throw new MediaException("media.inUse", songs == 1 ? "Es el fondo de 1 canción: cambia el fondo de esa canción antes de borrarlo." : $"Es el fondo de {songs} canciones: cambia su fondo antes de borrarlo.");
+            // Migración 15: una imagen de la biblioteca que TAMBIÉN es diapositiva de una presentación (la compartió una importación) no se borra mientras la presentación la use: la diapositiva se quedaría sin archivo.
+            var slides = await c.ExecuteScalarAsync<long>(Write("SELECT COUNT(*) FROM PresentationSlides WHERE MediaId = @id", new { id }, tx, ct)).ConfigureAwait(false);
+            if (slides > 0)
+                throw new MediaException("media.inUse", slides == 1 ? "Es una diapositiva de una presentación: borra la presentación (o vuelve a convertirla) antes de borrar esta imagen." : $"Es una diapositiva de {slides} presentaciones: bórralas (o vuelve a convertirlas) antes de borrar esta imagen.");
             await c.ExecuteAsync(Write("DELETE FROM MediaItems WHERE Id = @id", new { id }, tx, ct)).ConfigureAwait(false);
             _logger.LogInformation("Medio {MediaId} borrado", id);
             return new MediaDeleteResult(true, item.Sha256, item.Ext, item.HasThumbnail);
