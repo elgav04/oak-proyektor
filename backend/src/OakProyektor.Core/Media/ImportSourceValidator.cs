@@ -28,25 +28,41 @@ public static partial class ImportSourceValidator
 
     public static ImportSourceValidation Validate(string? rawPath, IMediaFileSystem fs)
     {
+        var (canonical, failure) = CanonicalizePath(rawPath);
+        if (canonical is null) return failure!;
+        return ValidateMedia(canonical, fs);
+    }
+
+    /// <summary>
+    /// La parte de RUTA de la validación (sin mirar la extensión ni el archivo): absoluta, de unidad o de red, sin rutas de dispositivo, flujos alternativos ni nombres reservados de Windows. La reutilizan las
+    /// presentaciones (<c>PresentationSourceValidator</c>). Devuelve la ruta canónica o el rechazo; nunca lanza.
+    /// </summary>
+    public static (string? Canonical, ImportSourceValidation? Failure) CanonicalizePath(string? rawPath)
+    {
         var path = rawPath?.Trim().Trim('"').Trim();
-        if (string.IsNullOrEmpty(path)) return Fail(MediaErrorCodes.SourceInvalid, "No se indicó ningún archivo.");
-        if (path.Contains('\0') || path.IndexOfAny(['<', '>', '"', '|', '?', '*']) >= 0) return Fail(MediaErrorCodes.SourceInvalid, "La ruta contiene caracteres no válidos.");
+        if (string.IsNullOrEmpty(path)) return (null, Fail(MediaErrorCodes.SourceInvalid, "No se indicó ningún archivo."));
+        if (path.Contains('\0') || path.IndexOfAny(['<', '>', '"', '|', '?', '*']) >= 0) return (null, Fail(MediaErrorCodes.SourceInvalid, "La ruta contiene caracteres no válidos."));
         if (path.StartsWith(@"\\.\", StringComparison.Ordinal) || path.StartsWith(@"\\?\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal) && !UncRegex().IsMatch(path.Replace('/', '\\')))
-            return Fail(MediaErrorCodes.SourceInvalid, "No se admiten rutas de dispositivo.");
+            return (null, Fail(MediaErrorCodes.SourceInvalid, "No se admiten rutas de dispositivo."));
 
         var isDrive = DriveRootRegex().IsMatch(path);
         var isUnc = !isDrive && UncRegex().IsMatch(path.Replace('/', '\\'));
-        if (!isDrive && !isUnc) return Fail(MediaErrorCodes.SourceInvalid, "La ruta debe ser absoluta: con letra de unidad (C:\\…) o de red (\\\\servidor\\recurso\\…).");
-        if (isDrive && path.IndexOf(':', 2) >= 0) return Fail(MediaErrorCodes.SourceInvalid, "La ruta contiene caracteres no válidos (flujos alternativos).");
+        if (!isDrive && !isUnc) return (null, Fail(MediaErrorCodes.SourceInvalid, "La ruta debe ser absoluta: con letra de unidad (C:\\…) o de red (\\\\servidor\\recurso\\…)."));
+        if (isDrive && path.IndexOf(':', 2) >= 0) return (null, Fail(MediaErrorCodes.SourceInvalid, "La ruta contiene caracteres no válidos (flujos alternativos)."));
 
         string canonical;
         try { canonical = Path.GetFullPath(path); }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or IOException) { return Fail(MediaErrorCodes.SourceInvalid, "La ruta no es válida."); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or IOException) { return (null, Fail(MediaErrorCodes.SourceInvalid, "La ruta no es válida.")); }
         // «C:\con.mp4» y similares se convierten en rutas de dispositivo al canonicalizar.
-        if (canonical.StartsWith(@"\\.\", StringComparison.Ordinal) || canonical.StartsWith(@"\\?\", StringComparison.Ordinal)) return Fail(MediaErrorCodes.SourceInvalid, "No se admiten rutas de dispositivo.");
+        if (canonical.StartsWith(@"\\.\", StringComparison.Ordinal) || canonical.StartsWith(@"\\?\", StringComparison.Ordinal)) return (null, Fail(MediaErrorCodes.SourceInvalid, "No se admiten rutas de dispositivo."));
 
         // Nombres de dispositivo de Windows (CON, NUL, COM1…, con o sin extensión): abrirlos leería un dispositivo, no un archivo.
-        if (IsReservedDeviceName(Path.GetFileNameWithoutExtension(canonical))) return Fail(MediaErrorCodes.SourceInvalid, "No se admiten nombres de dispositivo de Windows.");
+        if (IsReservedDeviceName(Path.GetFileNameWithoutExtension(canonical))) return (null, Fail(MediaErrorCodes.SourceInvalid, "No se admiten nombres de dispositivo de Windows."));
+        return (canonical, null);
+    }
+
+    private static ImportSourceValidation ValidateMedia(string canonical, IMediaFileSystem fs)
+    {
         var ext = Path.GetExtension(canonical).ToLowerInvariant();
         var kind = MediaRules.KindOfExtension(ext);
         if (kind is null)
