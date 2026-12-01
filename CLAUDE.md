@@ -283,6 +283,10 @@ Detalle completo: **`docs/REF_ALERTAS.md`** (léelo antes de tocar `Core/Output/
 
 Detalle completo (biblioteca e importación, capa de primer plano, motor de audio NAudio, dispositivos, elemento MEDIA en listas, fondo por canción, ajuste de pausar el fondo, resistencia): **`docs/REF_MEDIOS.md`** (léelo antes de tocar `Media`, `Audio`, `output/foreground` o `control/playback`). Reglas clave: los medios se IMPORTAN a `<datos>\media` (nombre = SHA-256) y se reproducen desde la copia; **los respaldos diarios NO incluyen `media`** (copiarla a mano con la app cerrada); las pistas de audio salen por el dispositivo de la iglesia (por id) y el video por el predeterminado de Windows; la app NUNCA cambia el predeterminado ni salta a otro dispositivo; un audio se carga en pausa; Texto limpio/Negro/Logo/pausa de la salida pausan y silencian el video, las pistas no se cortan; **Ctrl+Alt+Shift+S = Silencio** (solo calla); `media.play` por el carril lento, pausa/silencio por Priority, gana el número de llegada; `NEXT` lo decide el panel; la resistencia de 60 min (`tools\media-soak-test.ps1`) hay que ejecutarla a mano.
 
+## Presentaciones (protocolo v20, migración 15)
+
+Detalle: **`docs/REF_PRESENTACIONES.md`** (léelo antes de tocar `Core/Presentations`, `OakProyektor.RenderWorker`, `output/slideImages.ts` o `control/presentations/`; diseño y pruebas manuales pendientes en `docs/DISENO_PRESENTACIONES.md`). Reglas clave: cada diapositiva es una IMAGEN en `<datos>\media` (el respaldo diario NO la incluye); **PowerPoint abierto = rechazo y nunca se mata un `POWERPNT` ajeno**; la guarda de orden de contenido (`ContentOrderGuard`) no se quita; el clicker (Av Pág/Re Pág) solo actúa con el foco en el panel; `tools\presentation-test.ps1` mide la app real.
+
 ## Alcance actual
 
 - **No implementar Stage Display.**

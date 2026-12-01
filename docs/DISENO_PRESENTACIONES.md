@@ -608,6 +608,20 @@ Ninguna: las cinco de la ronda anterior están respondidas (ver «Respuestas del
 6. Añadir la presentación a una lista, activar con Enter, avanzar con →, llegar al final («FIN» o siguiente), y borrarla avisando de las listas.
 7. Revisar el registro (`<datos>\logs`): sin títulos ni rutas, solo ids y conteos.
 
+**Etapa 6 — Pruebas reales y documentación: EN CURSO (2026-12-01).** Hecho: `tools\presentation-test.ps1` (arranque con la pestaña nueva, diálogo «Elegir archivo…» abierto y cancelado por Win32, importación, PR-C medido; resultados en `docs/REF_PRESENTACIONES.md`, «Medidas») y `docs/REF_PRESENTACIONES.md` enlazado desde `CLAUDE.md`. **Pendiente: la prueba de escritorio del usuario (lista siguiente).** Sin hacer todavía: ampliar `media-soak-test.ps1` con un elemento `PRESENTATION` y `i8-frozen-panel-test.ps1` con una diapositiva (el §7.4 los pedía).
+
+### Pruebas manuales PENDIENTES (nada de esto se ha podido automatizar o verificar en esta máquina)
+
+| Id | Qué | Cómo / criterio de paso |
+|---|---|---|
+| **PA-1** | Fidelidad con una presentación REAL de la iglesia (`.pptx`/`.ppt` y su PDF exportado) | Importar las dos; comparar fuentes, imágenes, transparencias, degradados con el original y entre rutas. Es la prueba más importante (R1). |
+| **PR-C con fotos reales** | Decodificación y memoria con material real | La medición del 2026-12-01 usó un PDF sintético de barras de color. Repetir con una presentación de fotos (`tools\presentation-test.ps1` solo genera PDF sintético; para una real: importar y navegar con AvPág 300 veces mirando el Administrador de tareas → «Detalles» → `msedgewebview2` del perfil de la salida). Criterio: renderizador y GPU sin subida sostenida; y con un video de fondo animado debajo, sin tirones. |
+| **Clicker real** | Control remoto de presentador | Con el clicker conectado y el foco en el panel: Av Pág / Re Pág pasan la diapositiva desde cualquier pestaña; con la ventana de salida enfocada NO funcionan (R11, esperado). |
+| **Diálogo «Elegir archivo…»** | Elegir de verdad un archivo | La prueba automática solo abre y cancela el diálogo. Elegir un `.pdf`/`.pptx` y confirmar que se importa; elegir un archivo de otro tipo; comprobar que el panel no se traba con el diálogo abierto. |
+| **Proyector físico** | PA-9 y PA-10 | Nitidez del texto fino a 1080p y 720p, franjas de un 4:3, pase con el fondo animado y con una alerta, y con monitores a distinta escala (125 % / 100 %). |
+| **Arranque en frío de PowerPoint** | PP-5 | Importar un `.pptx` justo tras reiniciar el equipo: ¿cabe en los 45 s?; si no, ajustar `RenderTimeouts` (provisionales, R12). |
+| Resto de §7.5 | PA-2…PA-8, PP-1…PP-8 | Ver §7.5; PP-1 (PowerPoint abierto con un documento tuyo) es la crítica. |
+
 **Etapa 5 (detalle original).**
 9. Pestaña «Presentaciones» (importar con progreso y cancelar, decisión de reimportación, volver a convertir, tira de miniaturas virtualizada, renombrar, borrar, avisos de proporción, de ocultas y de diapositivas faltantes). Pruebas de JS. *Commit.*
 10. Elemento `PRESENTATION` en las listas: añadir (modo EDITAR), activo derivado del `origin`, navegación y atajos, insignia derivada, faltantes, `onItemEnd`. Pruebas. *Commit.*
