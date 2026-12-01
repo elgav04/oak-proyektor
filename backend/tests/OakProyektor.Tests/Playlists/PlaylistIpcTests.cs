@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using OakProyektor.App;
 using OakProyektor.App.Handlers;
@@ -329,6 +329,6 @@ public sealed class PlaylistIpcTests : IAsyncLifetime
         // Un v13 sin «origin» (p. ej. los scripts de tools/) no es un error: el campo es opcional.
         Assert.Null(await ShowAsync(null));
         Assert.Null(_output.LastOrigin);
-        Assert.Equal(4, OutputState.CurrentSchemaVersion);   // 2 desde la v13 (origin); 3 desde la v15 (overlays = { alert }); 4 desde la v18 (foreground)
+        Assert.Equal(5, OutputState.CurrentSchemaVersion);   // 2 desde la v13 (origin); 3 desde la v15 (overlays = { alert }); 4 desde la v18 (foreground); 5 desde la v20 (imagen del slide)
     }
 }

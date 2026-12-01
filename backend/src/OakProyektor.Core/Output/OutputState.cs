@@ -1,4 +1,4 @@
-﻿namespace OakProyektor.Core.Output;
+namespace OakProyektor.Core.Output;
 
 /// <summary>
 /// Snapshot completo e idempotente de lo que debe mostrar la ventana de salida, en tres capas más los controles maestros:
@@ -31,7 +31,7 @@ public sealed record OutputState(int SchemaVersion, long Revision, MasterMode Ma
     /// 3 (protocolo v15): <c>overlays</c> pasa a <c>{ alert }</c> (antes <c>{ items }</c>, siempre vacío).
     /// 4 (protocolo v18): <c>foreground</c> (video en primer plano o nulo).
     /// </summary>
-    public const int CurrentSchemaVersion = 4;
+    public const int CurrentSchemaVersion = 5;      // v20: el slide puede llevar una imagen (diapositiva de presentación)
 
     /// <summary>¿Este control maestro oculta (y por tanto pausa) el video en primer plano? Freeze no.</summary>
     public static bool MasterHidesForeground(MasterMode master) => master is MasterMode.ClearText or MasterMode.Black or MasterMode.Logo;

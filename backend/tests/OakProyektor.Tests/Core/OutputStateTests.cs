@@ -1,4 +1,4 @@
-﻿using OakProyektor.Core.Output;
+using OakProyektor.Core.Output;
 
 namespace OakProyektor.Tests.Core;
 
@@ -12,7 +12,7 @@ public class OutputStateTests
     {
         var s = OutputState.Initial;
         Assert.Equal((OutputState.CurrentSchemaVersion, 0L, MasterMode.Black), (s.SchemaVersion, s.Revision, s.Master));
-        Assert.Equal(4, s.SchemaVersion);   // v13: el slide lleva origin; v15: overlays = { alert }; v18: foreground
+        Assert.Equal(5, s.SchemaVersion);   // v13: el slide lleva origin; v15: overlays = { alert }; v18: foreground; v20: el slide puede llevar imagen
         Assert.Null(s.Foreground);
         Assert.Equal(BackgroundKind.None, s.Background.Kind);
         Assert.Null(s.Content.Slide);

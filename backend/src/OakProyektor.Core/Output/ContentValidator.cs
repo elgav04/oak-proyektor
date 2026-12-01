@@ -1,4 +1,4 @@
-﻿using System.Text.RegularExpressions;
+using System.Text.RegularExpressions;
 
 namespace OakProyektor.Core.Output;
 
@@ -54,10 +54,27 @@ public static partial class ContentValidator
     {
         if (origin is null) return null;
         if (origin.PlaylistId < 1 || origin.ItemId < 1) return "El origen del slide tiene un identificador de lista o de elemento no válido.";
-        if (origin.ItemType is not (SlideOrigin.Song or SlideOrigin.Passage or SlideOrigin.Media)) return "El origen del slide tiene un tipo de elemento desconocido (debe ser «song», «passage» o «media»).";
+        if (origin.ItemType is not (SlideOrigin.Song or SlideOrigin.Passage or SlideOrigin.Media or SlideOrigin.Presentation)) return "El origen del slide tiene un tipo de elemento desconocido (debe ser «song», «passage», «media» o «presentation»).";
         if (origin.Position is < 0 or > SlideOrigin.MaxPosition) return $"El origen del slide tiene una posición fuera de rango (0 a {SlideOrigin.MaxPosition}).";
         return null;
     }
+
+    public const int MaxImageUrlLength = 2048;
+
+    /// <summary>
+    /// La imagen de una diapositiva de presentación (v20): solo URL <c>file:///</c> (el backend las construye con <c>MediaPathValidator.ToFileUrl</c> tras validar el archivo; la salida nunca recibe una ruta del cliente),
+    /// de longitud razonable y como mucho <see cref="SlideImage.MaxPreload"/> vecinas.
+    /// </summary>
+    public static string? ValidateImage(SlideImage? image)
+    {
+        if (image is null) return null;
+        if (!IsLocalFileUrl(image.Url)) return "La imagen de la diapositiva no es una URL de archivo local válida.";
+        if (image.Preload is null || image.Preload.Count > SlideImage.MaxPreload) return $"La precarga admite como mucho {SlideImage.MaxPreload} diapositivas.";
+        if (image.Preload.Any(u => !IsLocalFileUrl(u))) return "Una imagen de precarga no es una URL de archivo local válida.";
+        return null;
+    }
+
+    private static bool IsLocalFileUrl(string? url) => url is { Length: > 8 and <= MaxImageUrlLength } && url.StartsWith("file:///", StringComparison.Ordinal) && !url.Any(char.IsControl);
 
     public static string? ValidateSlide(IReadOnlyList<string>? blocks, TextTheme? theme, int transitionMs, SlideOrigin? origin)
         => ValidateOrigin(origin) ?? ValidateSlide(blocks, theme, transitionMs);

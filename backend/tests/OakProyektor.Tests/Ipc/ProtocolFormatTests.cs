@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -220,7 +220,7 @@ public partial class ProtocolFormatTests
     {
         [18] = "31b03b84b856fb7d47e5e495fcba46a5f108b4b0ccd3ca83b6a4b5d33fcbd5da",
         [19] = "a5a6090abfd9b3b61468d091f6956c720774e5dd6a0610135134989daf065e9e",
-        [20] = "3fd22336a84af8ccf225faf78d9b1d8cd5d2e99ac1f28496faae657ec10bf609",      // PROVISIONAL mientras se completa la v20 (aún no publicada): se vuelve a fijar en cada paso hasta cerrar la etapa
+        [20] = "e0c54152dd18124060675726dfed82c2956f6f2cda5e1c5f6b3a3a2368384273",      // PROVISIONAL mientras se completa la v20 (aún no publicada): se vuelve a fijar en cada paso hasta cerrar la etapa
         [3] = "efee82b9a3b116fe10d0d29f9bc49cc8e4b5c70be8636fbe26a5986846b94d0b",
         [4] = "2acd299b86c38d491db90fe708f4ab670a8a583ba376229ceda88a8440ae8318",
         [5] = "23f336405eb149dc5492da3c76522deab42c4c39bc1db04863c4096c6201998e",

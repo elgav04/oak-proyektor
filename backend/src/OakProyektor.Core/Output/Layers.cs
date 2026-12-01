@@ -78,11 +78,25 @@ public sealed record SlideOrigin(long PlaylistId, long ItemId, string ItemType, 
     public const string Passage = "passage";
     /// <summary>Un video o un audio de la biblioteca activado desde la lista (v19). <c>Position</c> es siempre 0.</summary>
     public const string Media = "media";
+    /// <summary>Una diapositiva de una presentación activada desde la lista (v20). <c>Position</c> = índice de la diapositiva (desde 0).</summary>
+    public const string Presentation = "presentation";
     public const int MaxPosition = 9999;
 }
 
-/// <summary>Capa 2, Contenido: un slide. <see cref="Id"/> identifica el slide (la salida hace el fundido solo cuando cambia). <see cref="Origin"/> es nulo si no viene de una lista (Biblia o Canciones sueltas).</summary>
-public sealed record Slide(string Id, IReadOnlyList<TextBlock> Blocks, TextTheme Theme, SlideOrigin? Origin = null);
+/// <summary>
+/// La imagen de una diapositiva de presentación (v20): <see cref="Url"/> = URL <c>file:///</c> de SU imagen, ya validada por el backend (la salida nunca recibe una ruta del cliente); <see cref="Preload"/> = hasta
+/// <see cref="MaxPreload"/> URL de las diapositivas vecinas, para que la salida las tenga decodificadas antes de que lleguen.
+/// </summary>
+public sealed record SlideImage(string Url, IReadOnlyList<string> Preload)
+{
+    public const int MaxPreload = 3;
+}
+
+/// <summary>
+/// Capa 2, Contenido: un slide. <see cref="Id"/> identifica el slide (la salida hace el fundido solo cuando cambia). <see cref="Origin"/> es nulo si no viene de una lista (Biblia o Canciones sueltas).
+/// <see cref="Image"/> (v20): si no es nulo es una diapositiva de presentación (<see cref="Blocks"/> vacío, el tema no se usa) y la salida pinta SU imagen en vez del texto.
+/// </summary>
+public sealed record Slide(string Id, IReadOnlyList<TextBlock> Blocks, TextTheme Theme, SlideOrigin? Origin = null, SlideImage? Image = null);
 
 /// <param name="Slide">El slide actual; null = sin contenido (solo fondo).</param>
 /// <param name="TransitionMs">Duración del crossfade al llegar el slide siguiente (o al quitarlo).</param>

@@ -238,12 +238,18 @@ export interface TextTheme {
   minFontSize: number;
 }
 
-/** De dónde viene un slide proyectado desde una lista de culto: SOLO ids y números, nunca texto. `itemType`: "song" | "passage" | "media" (v19); `position` = diapositiva o página dentro del elemento (desde 0). */
+/** De dónde viene un slide proyectado desde una lista de culto: SOLO ids y números, nunca texto. `itemType`: "song" | "passage" | "media" (v19) | "presentation" (v20); `position` = diapositiva o página dentro del elemento (desde 0). */
 export interface SlideOrigin {
   playlistId: number;
   itemId: number;
   itemType: string;
   position: number;
+}
+
+/** v20: la imagen de una diapositiva de presentación. `url` = URL `file:///` de SU imagen, ya validada por el backend; `preload` = hasta 3 URL de las diapositivas vecinas para tenerlas decodificadas. */
+export interface SlideImage {
+  url: string;
+  preload: string[];
 }
 
 export interface Slide {
@@ -252,6 +258,8 @@ export interface Slide {
   theme: TextTheme;
   /** Nulo si la proyección no viene de una lista (Biblia o Canciones sueltas). */
   origin: SlideOrigin | null;
+  /** v20: nulo en texto; en una diapositiva de presentación los `blocks` van vacíos y la salida pinta esta imagen (contain, negro opaco detrás). */
+  image: SlideImage | null;
 }
 
 export interface ContentLayer {
