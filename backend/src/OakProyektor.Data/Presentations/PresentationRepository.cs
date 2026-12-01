@@ -26,6 +26,8 @@ public interface IPresentationRepository
     Task<PresentationDeleteResult> DeleteAsync(long id, int expectedRevision, CancellationToken ct);
     /// <summary>Cuántos elementos de listas usan esta presentación.</summary>
     Task<int> CountListItemsAsync(long id, CancellationToken ct);
+    /// <summary>Las listas donde está la presentación (id, nombre y fecha; nunca contenido): para avisar ANTES de borrarla.</summary>
+    Task<IReadOnlyList<OakProyektor.Core.Playlists.PlaylistRef>> ListsUsingAsync(long id, CancellationToken ct);
     /// <summary>Marca la miniatura de imágenes de presentación (las genera el hijo de conversión; la biblioteca de medios no deja tocarlas).</summary>
     Task SetThumbnailsAsync(IReadOnlyCollection<long> mediaIds, CancellationToken ct);
     /// <summary>
@@ -113,6 +115,15 @@ public sealed class PresentationRepository(
     {
         await using var c = await connections.OpenWhenReadyAsync(readiness, ct).ConfigureAwait(false);
         return (int)await c.ExecuteScalarAsync<long>(new CommandDefinition("SELECT COUNT(*) FROM PlaylistItems WHERE PresentationId = @id", new { id }, cancellationToken: ct)).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<OakProyektor.Core.Playlists.PlaylistRef>> ListsUsingAsync(long id, CancellationToken ct)
+    {
+        await using var c = await connections.OpenWhenReadyAsync(readiness, ct).ConfigureAwait(false);
+        var rows = await c.QueryAsync<(long Id, string Name, string? ServiceDate)>(new CommandDefinition(
+            "SELECT DISTINCT p.Id, p.Name, p.ServiceDate FROM PlaylistItems pi JOIN Playlists p ON p.Id = pi.PlaylistId WHERE pi.PresentationId = @id ORDER BY (p.ServiceDate IS NULL), p.ServiceDate DESC, p.Name COLLATE NOCASE, p.Id",
+            new { id }, cancellationToken: ct)).ConfigureAwait(false);
+        return [.. rows.Select(r => new OakProyektor.Core.Playlists.PlaylistRef(r.Id, r.Name, r.ServiceDate))];
     }
 
     // ───────────────────────────── escritura ─────────────────────────────

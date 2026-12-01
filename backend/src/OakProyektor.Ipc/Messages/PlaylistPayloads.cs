@@ -23,7 +23,8 @@ public sealed record PlaylistItemDto(
     long Id, int Position, string ItemType, string Title, bool IsMissing, long? SongId,
     int? BookNumber, int? Chapter, int? VerseStart, int? VerseEnd, string? BibleAbbreviation,
     string? Note, bool ClearOnActivate, string? Resolution, string? OfferedBible, bool Projectable,
-    long? MediaId, string? MediaKind, string? StartMode, string? OnEnd, bool Loop, string? MediaProblem, long? DurationMs);
+    long? MediaId, string? MediaKind, string? StartMode, string? OnEnd, bool Loop, string? MediaProblem, long? DurationMs,
+    long? PresentationId, int? SlideCount, string? PresentationProblem);
 
 /// <summary>Reply de <c>playlist.get</c>: la lista con sus elementos en orden (<c>Position</c> = 0..n−1).</summary>
 public sealed record PlaylistPayload(
@@ -40,7 +41,7 @@ public sealed record PlaylistUpdatePayload(long Id, string Name, string? Service
 /// </summary>
 public sealed record PlaylistNewItemDto(
     string ItemType, long? SongId, int? BookNumber, int? Chapter, int? VerseStart, int? VerseEnd, string? BibleAbbreviation, string? Title, string? Note, bool ClearOnActivate,
-    long? MediaId = null, string? StartMode = null, string? OnEnd = null, bool? Loop = null);
+    long? MediaId = null, string? StartMode = null, string? OnEnd = null, bool? Loop = null, long? PresentationId = null);
 
 /// <summary><c>playlist.addItem</c>: <c>Position</c> nulo = al final. No exige revisión (añadir no destruye nada), pero sube la de la lista.</summary>
 public sealed record PlaylistAddItemPayload(long PlaylistId, PlaylistNewItemDto Item, int? Position);

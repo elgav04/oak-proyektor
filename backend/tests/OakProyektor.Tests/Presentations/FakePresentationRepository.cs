@@ -54,8 +54,20 @@ internal sealed class FakePresentationRepository : IPresentationRepository
     }
 
     public Task<int> CountListItemsAsync(long id, CancellationToken ct) => Task.FromResult(ListItemsLeftMissing);
+    public List<OakProyektor.Core.Playlists.PlaylistRef> Lists { get; } = [];
+    public Task<IReadOnlyList<OakProyektor.Core.Playlists.PlaylistRef>> ListsUsingAsync(long id, CancellationToken ct) => Task.FromResult<IReadOnlyList<OakProyektor.Core.Playlists.PlaylistRef>>([.. Lists]);
     public Task SetThumbnailsAsync(IReadOnlyCollection<long> mediaIds, CancellationToken ct) => Task.CompletedTask;
     public int Collected { get; private set; }
     public Task<IReadOnlyList<CollectedMediaRow>> CollectUnreferencedAsync(IReadOnlySet<string> protectedSha256, CancellationToken ct) { Collected++; LastProtected = protectedSha256; return Task.FromResult<IReadOnlyList<CollectedMediaRow>>([]); }
     public IReadOnlySet<string> LastProtected { get; private set; } = new HashSet<string>();
+}
+
+/// <summary>El diálogo de archivos de mentira: devuelve lo que el test pida (o queda esperando hasta que lo suelte).</summary>
+internal sealed class FakeFilePicker : OakProyektor.App.Presentations.IFilePicker
+{
+    public string? Result { get; set; }
+    public TaskCompletionSource? Hold { get; set; }
+    public int Calls { get; private set; }
+    public bool Throws { get; set; }
+    public async Task<string?> PickPresentationAsync(CancellationToken ct) { Calls++; if (Hold is not null) await Hold.Task; if (Throws) throw new InvalidOperationException("diálogo roto"); return Result; }
 }

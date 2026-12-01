@@ -81,3 +81,4 @@ internal static class PresentationProtection
         catch (Exception) { /* una URL rara no protege nada: la recolección no borra lo que no puede nombrar */ }
     }
 }
+

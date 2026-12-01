@@ -177,6 +177,7 @@ public partial class ProtocolFormatTests
         new(typeof(PresentationDecisionDto), "PresentationDecisionDto", Direction.FromBackend),
         new(typeof(PresentationImportFinishedPayload), "PresentationImportFinishedPayload", Direction.FromBackend),
         new(typeof(PresentationChangedPayload), "PresentationChangedPayload", Direction.FromBackend),
+        new(typeof(PresentationFilePickedPayload), "PresentationFilePickedPayload", Direction.FromBackend),
         new(typeof(OutputReportContentFailurePayload), "OutputReportContentFailurePayload", Direction.ToBackend),
         new(typeof(OutputContentFailedPayload), "OutputContentFailedPayload", Direction.FromBackend),
         new(typeof(SlideImage), "SlideImage", Direction.FromBackend),
@@ -244,7 +245,7 @@ public partial class ProtocolFormatTests
     {
         [18] = "31b03b84b856fb7d47e5e495fcba46a5f108b4b0ccd3ca83b6a4b5d33fcbd5da",
         [19] = "a5a6090abfd9b3b61468d091f6956c720774e5dd6a0610135134989daf065e9e",
-        [20] = "1143065916ae8e4ada80ae97eceb2e0289944c5aaf461b3839dac29b3435fe13",      // PROVISIONAL mientras se completa la v20 (aún no publicada): se vuelve a fijar en cada paso hasta cerrar la etapa
+        [20] = "5fa24e3b4f31e7a59828ee3280726f400a16b8939ec3bab745ecd040240ac45d",      // PROVISIONAL mientras se completa la v20 (aún no publicada): se vuelve a fijar en cada paso hasta cerrar la etapa
         [3] = "efee82b9a3b116fe10d0d29f9bc49cc8e4b5c70be8636fbe26a5986846b94d0b",
         [4] = "2acd299b86c38d491db90fe708f4ab670a8a583ba376229ceda88a8440ae8318",
         [5] = "23f336405eb149dc5492da3c76522deab42c4c39bc1db04863c4096c6201998e",

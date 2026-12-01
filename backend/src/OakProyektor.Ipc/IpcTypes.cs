@@ -122,6 +122,8 @@ public static class IpcTypes
     public const string PresentationDelete = "presentation.delete";
     public const string PresentationShow = "presentation.show";
     public const string PresentationGoto = "presentation.goto";
+    public const string PresentationPickFile = "presentation.pickFile";
+    public const string PresentationFilePicked = "presentation.filePicked";
     public const string PresentationImportProgress = "presentation.importProgress";
     public const string PresentationImportFinished = "presentation.importFinished";
     public const string PresentationChanged = "presentation.changed";
@@ -314,6 +316,8 @@ public static class IpcCatalog
         new(IpcTypes.PresentationDelete, IpcKind.Command),
         new(IpcTypes.PresentationShow, IpcKind.Command),
         new(IpcTypes.PresentationGoto, IpcKind.Command),
+        new(IpcTypes.PresentationPickFile, IpcKind.Command),
+        new(IpcTypes.PresentationFilePicked, IpcKind.Event),
         new(IpcTypes.PresentationImportProgress, IpcKind.Event),
         new(IpcTypes.PresentationImportFinished, IpcKind.Event),
         new(IpcTypes.PresentationChanged, IpcKind.Event),

@@ -100,7 +100,8 @@ internal sealed class PresentationGetHandler(IPresentationRepository presentatio
         var revision = detail.Summary.Revision;
         return new PresentationDetailPayload(PresentationIpc.Map(detail.Summary, storage),
             [.. detail.Slides.Select(s => new PresentationSlideDto(s.Index, s.MediaId, s.MediaId is { } m && s.HasThumbnail ? PresentationIpc.ThumbUrl(storage, m, revision) : null, s.Width, s.Height, s.Missing))],
-            PresentationIpc.MixedAspect(detail.Slides));
+            PresentationIpc.MixedAspect(detail.Slides),
+            [.. (await PresentationIpc.RunAsync(() => presentations.ListsUsingAsync(id, cancellationToken)).ConfigureAwait(false)).Select(l => new PlaylistRefDto(l.Id, l.Name, l.ServiceDate))]);
     }
 }
 
@@ -247,6 +248,32 @@ internal sealed class OutputReportContentFailureHandler(IOutputController output
         var p = request.GetPayload<OutputReportContentFailurePayload>();
         if (!Enum.IsDefined(p.Reason) || string.IsNullOrEmpty(p.SlideId) || p.SlideId.Length > 64) throw new IpcException("output.invalidContent", "Informe de fallo de contenido no válido.");
         output.ReportContentFailure(p.SlideId, p.Reason);
+        return Task.FromResult<object?>(null);
+    }
+}
+
+/// <summary>
+/// Abre el diálogo de archivos y vuelve AL INSTANTE (no retiene el carril lento mientras el operador elige): el resultado llega como <c>presentation.filePicked</c>. Solo un diálogo a la vez (otra pulsación
+/// mientras está abierto se ignora). Un fallo del diálogo también llega como «sin archivo»: nunca rompe nada.
+/// </summary>
+internal sealed class PresentationPickFileHandler(IFilePicker picker, IOutbox outbox, ILogger<PresentationPickFileHandler> logger) : IIpcHandler
+{
+    private int _open;
+    public string Kind => IpcKind.Command;
+    public string Type => IpcTypes.PresentationPickFile;
+    public Task<object?> HandleAsync(IpcEnvelope request, CancellationToken cancellationToken)
+    {
+        if (Interlocked.CompareExchange(ref _open, 1, 0) != 0) return Task.FromResult<object?>(null);
+        var commandId = request.Id;
+        _ = Task.Run(async () =>
+        {
+            string? path = null;
+            try { path = await picker.PickPresentationAsync(CancellationToken.None).ConfigureAwait(false); }
+            catch (Exception ex) { logger.LogWarning("No se pudo abrir el diálogo de archivos ({Type})", ex.GetType().Name); }
+            finally { Interlocked.Exchange(ref _open, 0); }
+            try { outbox.Publish(IpcEnvelope.Create(IpcKind.Event, IpcTypes.PresentationFilePicked, new PresentationFilePickedPayload(commandId, path)), Targets.Control); }
+            catch (Exception) { /* nada que hacer */ }
+        });
         return Task.FromResult<object?>(null);
     }
 }

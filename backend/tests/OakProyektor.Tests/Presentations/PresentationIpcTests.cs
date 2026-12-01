@@ -430,5 +430,58 @@ public sealed class PresentationIpcTests : IDisposable
         Assert.Contains("cargó a tiempo", ContentFailures.Describe(ContentFailureReason.LoadTimeout, 2));
     }
 
+    // ───────────── el diálogo de archivos ─────────────
+
+    private PresentationPickFileHandler Picker(FakeFilePicker picker) => new(picker, _outbox, NullLogger<PresentationPickFileHandler>.Instance);
+
+    [Fact]
+    public async Task Picking_a_file_returns_at_once_without_holding_the_lane_and_the_choice_arrives_as_an_event_with_the_command_id()
+    {
+        var picker = new FakeFilePicker { Result = "C:\\Presentaciones\\culto.pptx", Hold = new TaskCompletionSource() };
+        var handler = Picker(picker);
+        await Run(handler, Cmd(IpcTypes.PresentationPickFile, new { }, id: "pick1"));             // vuelve aunque el diálogo siga abierto
+        Assert.Empty(_outbox.Of(IpcTypes.PresentationFilePicked));
+
+        picker.Hold.SetResult();
+        await WaitUntilAsync(() => _outbox.Of(IpcTypes.PresentationFilePicked).Length == 1);
+        var picked = _outbox.Of(IpcTypes.PresentationFilePicked)[0].GetPayload<PresentationFilePickedPayload>();
+        Assert.Equal(("pick1", "C:\\Presentaciones\\culto.pptx"), (picked.CommandId, picked.Path));
+        Assert.All(_outbox.Sent, s => Assert.Equal(Targets.Control, s.Targets));
+    }
+
+    [Fact]
+    public async Task A_second_click_while_the_dialog_is_open_is_ignored_and_cancelling_or_a_broken_dialog_gives_no_file_without_failing()
+    {
+        var picker = new FakeFilePicker { Hold = new TaskCompletionSource() };
+        var handler = Picker(picker);
+        await Run(handler, Cmd(IpcTypes.PresentationPickFile, new { }, id: "a"));
+        await Run(handler, Cmd(IpcTypes.PresentationPickFile, new { }, id: "b"));
+        await WaitUntilAsync(() => picker.Calls >= 1);
+        await Task.Delay(100);
+        Assert.Equal(1, picker.Calls);                                                            // la segunda pulsación no abrió otro diálogo
+        picker.Hold.SetResult();                                                                  // cancelado: Result nulo
+        await WaitUntilAsync(() => _outbox.Of(IpcTypes.PresentationFilePicked).Length == 1);
+        Assert.Null(_outbox.Of(IpcTypes.PresentationFilePicked)[0].GetPayload<PresentationFilePickedPayload>().Path);
+
+        var broken = new FakeFilePicker { Throws = true };
+        await Run(Picker(broken), Cmd(IpcTypes.PresentationPickFile, new { }, id: "c"));
+        await WaitUntilAsync(() => _outbox.Of(IpcTypes.PresentationFilePicked).Length == 2);
+        Assert.Null(_outbox.Of(IpcTypes.PresentationFilePicked)[1].GetPayload<PresentationFilePickedPayload>().Path);
+        // y después de cerrarse se puede abrir otra vez
+        picker.Hold = null; picker.Result = "C:\\otra.pdf";
+        await Run(handler, Cmd(IpcTypes.PresentationPickFile, new { }, id: "d"));
+        await WaitUntilAsync(() => _outbox.Of(IpcTypes.PresentationFilePicked).Length == 3);
+        Assert.Equal("C:\\otra.pdf", _outbox.Of(IpcTypes.PresentationFilePicked)[2].GetPayload<PresentationFilePickedPayload>().Path);
+    }
+
+    [Fact]
+    public async Task The_detail_names_the_lists_that_use_the_presentation_before_it_is_deleted()
+    {
+        Seed(1, "Culto", 3);
+        _repo.Lists.AddRange([new(5, "Domingo", "2026-12-06"), new(7, "Plantilla", null)]);
+        var detail = Reply<PresentationDetailPayload>(await Run(new PresentationGetHandler(_repo, _storage), Query(IpcTypes.PresentationGet, new PresentationGetRequest(1))));
+        Assert.Equal([("Domingo", 5L), ("Plantilla", 7L)], detail.UsedInLists.Select(l => (l.Name, l.Id)));
+    }
+
     private static async Task WaitUntilAsync(Func<bool> condition, int ms = 8000) { var end = DateTime.UtcNow.AddMilliseconds(ms); while (!condition() && DateTime.UtcNow < end) await Task.Delay(20); Assert.True(condition(), "No se cumplió la condición a tiempo."); }
 }

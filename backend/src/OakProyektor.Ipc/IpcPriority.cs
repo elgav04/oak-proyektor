@@ -57,7 +57,7 @@ public static class IpcPriority
                 // Reproducir resuelve la copia local en la BD y comprueba el archivo en disco; «Probar sonido» abre un dispositivo de audio (puede tardar). Pausar/detener/Silencio van por Prioridad.
                 or IpcTypes.MediaPlay or IpcTypes.AudioTest
                 // Presentaciones: importar y volver a convertir lanzan un proceso hijo; renombrar y borrar escriben en la BD; `show` valida en disco los archivos de TODAS las diapositivas. `goto` es solo memoria: va en Live.
-                or IpcTypes.PresentationImport or IpcTypes.PresentationRerender or IpcTypes.PresentationRename or IpcTypes.PresentationDelete or IpcTypes.PresentationShow => IpcLane.Slow,
+                or IpcTypes.PresentationImport or IpcTypes.PresentationRerender or IpcTypes.PresentationRename or IpcTypes.PresentationDelete or IpcTypes.PresentationShow or IpcTypes.PresentationPickFile => IpcLane.Slow,
             _ => IpcLane.Live,
         };
     }

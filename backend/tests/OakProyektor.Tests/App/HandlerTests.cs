@@ -109,6 +109,7 @@ public class HandlerTests
             new PresentationImportHandler(presentationImporter), new PresentationRerenderHandler(presentationImporter), new PresentationCancelImportHandler(presentationImporter),
             new PresentationRenameHandler(presentations, new Outbox(NullLogger<Outbox>.Instance)),
             new PresentationDeleteHandler(presentations, presentationSessions, new OakProyektor.App.Presentations.PresentationFileCollector(presentations, mediaStorage, NullLogger<OakProyektor.App.Presentations.PresentationFileCollector>.Instance), new Outbox(NullLogger<Outbox>.Instance)),
+            new PresentationPickFileHandler(new OakProyektor.Tests.Presentations.FakeFilePicker(), new Outbox(NullLogger<Outbox>.Instance), NullLogger<PresentationPickFileHandler>.Instance),
             new PresentationShowHandler(presentations, mediaStorage, new PhysicalMediaFileSystem(), presentationSessions, output), new PresentationGotoHandler(presentationSessions, output), new OutputReportContentFailureHandler(output),
         ];
         return (new IpcDispatcher(handlers, NullLogger<IpcDispatcher>.Instance), output);

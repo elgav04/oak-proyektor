@@ -190,6 +190,8 @@ internal sealed class ApplicationHost : IAsyncDisposable
         services.AddSingleton<IIpcHandler, Handlers.PresentationDeleteHandler>();
         services.AddSingleton<IIpcHandler, Handlers.PresentationShowHandler>();
         services.AddSingleton<IIpcHandler, Handlers.PresentationGotoHandler>();
+        services.AddSingleton<Presentations.IFilePicker>(sp => new Presentations.PhotinoFilePicker(sp.GetRequiredService<PhotinoWindow>()));
+        services.AddSingleton<IIpcHandler, Handlers.PresentationPickFileHandler>();
         services.AddSingleton<IIpcHandler, Handlers.OutputReportContentFailureHandler>();
         services.AddSingleton<IIpcHandler, Handlers.MediaListHandler>();
         services.AddSingleton<IIpcHandler, Handlers.MediaGetHandler>();

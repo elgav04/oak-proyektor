@@ -22,7 +22,7 @@ public sealed record PresentationGetRequest(long Id);
 public sealed record PresentationSlideDto(int Index, long? MediaId, string? ThumbnailUrl, int? Width, int? Height, bool Missing);
 
 /// <summary><c>MixedAspect</c>: las diapositivas no tienen todas la misma proporción (el panel avisa: se muestran enteras, con franjas negras).</summary>
-public sealed record PresentationDetailPayload(PresentationItemDto Item, IReadOnlyList<PresentationSlideDto> Slides, bool MixedAspect);
+public sealed record PresentationDetailPayload(PresentationItemDto Item, IReadOnlyList<PresentationSlideDto> Slides, bool MixedAspect, IReadOnlyList<PlaylistRefDto> UsedInLists);
 
 /// <summary>Reply de <c>presentation.getCapabilities</c>: lo ya calculado al arrancar (NO lanza PowerPoint). <c>PowerPoint.State</c>: <c>available</c> | <c>notInstalled</c>.</summary>
 public sealed record PresentationPowerPointDto(string State, string? Version);
@@ -54,6 +54,12 @@ public sealed record PresentationShowPayload(long PresentationId, int Index, Sli
 /// <c>presentation.notLoaded</c> y el panel manda <c>presentation.show</c> (una sola vez).
 /// </summary>
 public sealed record PresentationGotoPayload(long PresentationId, int Index, SlideOrigin? Origin, int? TransitionMs);
+
+/// <summary>
+/// <c>presentation.pickFile</c>: abre el diálogo nativo de archivos (la página no puede obtener la ruta real de un selector HTML ni de un archivo arrastrado). Vuelve al instante; la elección llega como
+/// <c>presentation.filePicked</c> con el id del comando (<c>Path</c> nulo = canceló o no se pudo abrir). La ruta viaja solo al panel y no se registra.
+/// </summary>
+public sealed record PresentationFilePickedPayload(string CommandId, string? Path);
 
 /// <summary>Avance de la conversión. <c>ImportId</c> = id del comando. Solo la fase y conteos: ni nombres ni rutas.</summary>
 public sealed record PresentationImportProgressPayload(string ImportId, string Phase, long Done, long Total);

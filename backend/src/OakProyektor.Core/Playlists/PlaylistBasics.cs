@@ -82,7 +82,8 @@ public sealed record PlaylistItemDetail(
     long Id, int Position, string ItemType, string Title, bool IsMissing, long? SongId,
     int? BookNumber, int? Chapter, int? VerseStart, int? VerseEnd, string? BibleAbbreviation,
     string? Note, bool ClearOnActivate, string? Resolution, string? OfferedBible, bool Projectable,
-    long? MediaId = null, string? MediaKind = null, string? StartMode = null, string? OnEnd = null, bool Loop = false, string? MediaProblem = null, long? DurationMs = null);
+    long? MediaId = null, string? MediaKind = null, string? StartMode = null, string? OnEnd = null, bool Loop = false, string? MediaProblem = null, long? DurationMs = null,
+    long? PresentationId = null, int? SlideCount = null, string? PresentationProblem = null);
 
 public sealed record PlaylistDetail(
     long Id, string Name, string? ServiceDate, string Notes, int Revision, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
@@ -95,7 +96,7 @@ public sealed record PlaylistDetail(
 public sealed record PlaylistItemInput(
     string ItemType, long? SongId, int? BookNumber, int? Chapter, int? VerseStart, int? VerseEnd, string? BibleAbbreviation,
     string? Title, string? Note, bool ClearOnActivate,
-    long? MediaId = null, string? StartMode = null, string? OnEnd = null, bool Loop = false);
+    long? MediaId = null, string? StartMode = null, string? OnEnd = null, bool Loop = false, long? PresentationId = null);
 
 /// <summary>Cambios de un elemento (todo opcional: lo que no viene no se toca). Solo notas, la Biblia preferida de un pasaje y las opciones de un medio se pueden cambiar.</summary>
 public sealed record PlaylistItemUpdate(string? Title, string? Note, bool? ClearOnActivate, string? BibleAbbreviation, string? StartMode = null, string? OnEnd = null, bool? Loop = null);
@@ -201,10 +202,12 @@ public static class PlaylistRules
 public static class PlaylistNavigation
 {
     /// <summary>Un elemento se proyecta si es una canción que existe, un pasaje resuelto o un medio que existe y se puede reproducir. Notas, presentaciones y faltantes no.</summary>
-    public static bool IsProjectable(string itemType, bool isMissing, string? resolution, string? mediaProblem = null) => itemType switch
+    public static bool IsProjectable(string itemType, bool isMissing, string? resolution, string? mediaProblem = null, bool presentationHasSlides = false) => itemType switch
     {
         PlaylistItemTypes.Song => !isMissing,
         PlaylistItemTypes.Media => !isMissing && mediaProblem is null,
+        // v20: una presentación se proyecta si existe y le queda al menos UNA diapositiva con imagen (las que falten se saltan al navegar).
+        PlaylistItemTypes.Presentation => !isMissing && presentationHasSlides,
         PlaylistItemTypes.Passage => resolution == PlaylistResolutions.Resolved,
         _ => false,
     };

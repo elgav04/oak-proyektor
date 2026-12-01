@@ -173,6 +173,8 @@ export const MESSAGE_CATALOG = [
   { type: "presentation.delete", kind: "command" },
   { type: "presentation.show", kind: "command" },
   { type: "presentation.goto", kind: "command" },
+  { type: "presentation.pickFile", kind: "command" },
+  { type: "presentation.filePicked", kind: "event" },
   { type: "presentation.importProgress", kind: "event" },
   { type: "presentation.importFinished", kind: "event" },
   { type: "presentation.changed", kind: "event" },
@@ -934,6 +936,10 @@ export interface PlaylistItemDto {
   loop: boolean;
   mediaProblem: string | null;
   durationMs: number | null;
+  /** v20, solo "presentation": la presentación, cuántas diapositivas tiene y `presentationProblem` ("missingSlides" = le faltan imágenes, se saltan al navegar; "missingPresentation" = se borró). */
+  presentationId: number | null;
+  slideCount: number | null;
+  presentationProblem: string | null;
 }
 
 export interface PlaylistPayload {
@@ -979,6 +985,8 @@ export interface PlaylistNewItemDto {
   startMode?: string | null;
   onEnd?: string | null;
   loop?: boolean;
+  /** v20, solo "presentation". */
+  presentationId?: number | null;
 }
 
 /** `position` nulo = al final. No exige revisión (añadir no destruye nada), pero sube la de la lista. */
@@ -1454,6 +1462,8 @@ export interface PresentationDetailPayload {
   item: PresentationItemDto;
   slides: PresentationSlideDto[];
   mixedAspect: boolean;
+  /** Las listas donde está la presentación (para avisar ANTES de borrarla). */
+  usedInLists: PlaylistRefDto[];
 }
 
 /** `state`: "available" | "notInstalled". */
@@ -1557,6 +1567,12 @@ export interface PresentationChangedPayload {
 
 export type ContentFailureReason = "decodeFailed" | "loadTimeout";
 
+/** `presentation.pickFile` abre el diálogo nativo (la página no obtiene rutas reales); el resultado llega aquí con el id del comando. `path` nulo = canceló. */
+export interface PresentationFilePickedPayload {
+  commandId: string;
+  path: string | null;
+}
+
 /** Lo manda la SALIDA: la imagen del slide `slideId` no se pudo mostrar. */
 export interface OutputReportContentFailurePayload {
   slideId: string;
@@ -1637,6 +1653,7 @@ export interface CommandPayloads {
   "presentation.delete": PresentationDeletePayload;
   "presentation.show": PresentationShowPayload;
   "presentation.goto": PresentationGotoPayload;
+  "presentation.pickFile": EmptyPayload;
 }
 
 /** Payload de cada evento (C# → UI). */
@@ -1661,6 +1678,7 @@ export interface EventPayloads {
   "presentation.importProgress": PresentationImportProgressPayload;
   "presentation.importFinished": PresentationImportFinishedPayload;
   "presentation.changed": PresentationChangedPayload;
+  "presentation.filePicked": PresentationFilePickedPayload;
   "output.contentFailed": OutputContentFailedPayload;
 }
 

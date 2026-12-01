@@ -76,6 +76,7 @@ internal sealed class FailingCreateRepository(IPresentationRepository inner) : I
     public Task<PresentationSummary> RenameAsync(long id, int expectedRevision, string title, CancellationToken ct) => inner.RenameAsync(id, expectedRevision, title, ct);
     public Task<PresentationDeleteResult> DeleteAsync(long id, int expectedRevision, CancellationToken ct) => inner.DeleteAsync(id, expectedRevision, ct);
     public Task<int> CountListItemsAsync(long id, CancellationToken ct) => inner.CountListItemsAsync(id, ct);
+    public Task<IReadOnlyList<OakProyektor.Core.Playlists.PlaylistRef>> ListsUsingAsync(long id, CancellationToken ct) => inner.ListsUsingAsync(id, ct);
     public Task SetThumbnailsAsync(IReadOnlyCollection<long> mediaIds, CancellationToken ct) => inner.SetThumbnailsAsync(mediaIds, ct);
     public Task<IReadOnlyList<CollectedMediaRow>> CollectUnreferencedAsync(IReadOnlySet<string> protectedSha256, CancellationToken ct) => inner.CollectUnreferencedAsync(protectedSha256, ct);
 }

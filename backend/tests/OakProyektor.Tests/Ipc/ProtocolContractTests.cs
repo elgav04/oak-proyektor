@@ -164,7 +164,7 @@ public partial class ProtocolContractTests
         Assert.Equal(JsonKeys(new PresentationListPayload([item], false, 1)), TsFields("PresentationListPayload"));
         Assert.Equal(JsonKeys(new PresentationGetRequest(1)), TsFields("PresentationGetRequest"));
         Assert.Equal(JsonKeys(new PresentationSlideDto(0, null, null, null, null, false)), TsFields("PresentationSlideDto"));
-        Assert.Equal(JsonKeys(new PresentationDetailPayload(item, [], false)), TsFields("PresentationDetailPayload"));
+        Assert.Equal(JsonKeys(new PresentationDetailPayload(item, [], false, [])), TsFields("PresentationDetailPayload"));
         Assert.Equal(JsonKeys(new PresentationPowerPointDto("available", null)), TsFields("PresentationPowerPointDto"));
         Assert.Equal(JsonKeys(new PresentationCapabilitiesPayload(true, new PresentationPowerPointDto("available", null), 1920, 100, 100)), TsFields("PresentationCapabilitiesPayload"));
         Assert.Equal(JsonKeys(new PresentationImportPayload("C:\\a.pptx", null, null, null, null, false)), TsFields("PresentationImportPayload"));
@@ -178,6 +178,7 @@ public partial class ProtocolContractTests
         Assert.Equal(JsonKeys(new PresentationDecisionDto("similar", 1)), TsFields("PresentationDecisionDto"));
         Assert.Equal(JsonKeys(new PresentationImportFinishedPayload("i", true, null, null, null, 0, [], null, false)), TsFields("PresentationImportFinishedPayload"));
         Assert.Equal(JsonKeys(new PresentationChangedPayload("c", "renamed", null, 0)), TsFields("PresentationChangedPayload"));
+        Assert.Equal(JsonKeys(new PresentationFilePickedPayload("c", null)), TsFields("PresentationFilePickedPayload"));
         Assert.Equal(JsonKeys(new OutputReportContentFailurePayload("s", OakProyektor.Core.Output.ContentFailureReason.DecodeFailed)), TsFields("OutputReportContentFailurePayload"));
         Assert.Equal(JsonKeys(new OutputContentFailedPayload(OakProyektor.Core.Output.ContentFailureReason.DecodeFailed, "m", null)), TsFields("OutputContentFailedPayload"));
         Assert.Equal(JsonKeys(new OakProyektor.Core.Output.SlideImage("file:///x", [])), TsFields("SlideImage"));

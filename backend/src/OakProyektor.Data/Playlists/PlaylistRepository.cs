@@ -27,7 +27,7 @@ public sealed class PlaylistRepository(
     private readonly PlaylistRepositoryOptions _options = options ?? new PlaylistRepositoryOptions();
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
-    private const string ItemColumns = "pi.Id, pi.SequenceIndex, pi.ItemType, COALESCE(s.Title, m.Name, pi.Title), pi.IsMissing, pi.SongId, pi.PresentationId, pi.BookNumber, pi.Chapter, pi.VerseStart, pi.VerseEnd, pi.BibleAbbreviation, pi.Note, pi.ClearOnActivate, pi.PlaylistId, pi.Title, pi.MediaId, pi.MediaStartMode, pi.MediaOnEnd, pi.MediaLoop, m.Kind, m.Status, m.DurationMs";
+    private const string ItemColumns = "pi.Id, pi.SequenceIndex, pi.ItemType, COALESCE(s.Title, m.Name, pr.Title, pi.Title), pi.IsMissing, pi.SongId, pi.PresentationId, pi.BookNumber, pi.Chapter, pi.VerseStart, pi.VerseEnd, pi.BibleAbbreviation, pi.Note, pi.ClearOnActivate, pi.PlaylistId, pi.Title, pi.MediaId, pi.MediaStartMode, pi.MediaOnEnd, pi.MediaLoop, m.Kind, m.Status, m.DurationMs, pr.Title, (SELECT COUNT(*) FROM PresentationSlides ps WHERE ps.PresentationId = pi.PresentationId), (SELECT COUNT(*) FROM PresentationSlides ps JOIN MediaItems sm ON sm.Id = ps.MediaId WHERE ps.PresentationId = pi.PresentationId AND sm.Status <> 'MISSING')";
 
     // ───────────────────────────── lectura ─────────────────────────────
 
@@ -103,9 +103,13 @@ public sealed class PlaylistRepository(
             var mediaProblem = r.ItemType == PlaylistItemTypes.Media && r.MediaId is not null ? PlaylistMediaOptions.ProblemOf(r.MediaStatus) : null;
             var missing = r.IsMissing || mediaProblem is not null;
             var isMedia = r.ItemType == PlaylistItemTypes.Media;
+            var isPresentation = r.ItemType == PlaylistItemTypes.Presentation;
+            // v20: «missingSlides» = a la presentación le faltan imágenes (se saltan al navegar); si no le queda ninguna, el elemento no es proyectable.
+            var presentationProblem = isPresentation && !r.IsMissing && r.AvailableSlides < r.SlideCount ? "missingSlides" : isPresentation && r.IsMissing ? "missingPresentation" : null;
             items.Add(new PlaylistItemDetail(r.Id, i, TypeName(r.ItemType), r.Title, missing, r.SongId, r.BookNumber, r.Chapter, r.VerseStart, r.VerseEnd, r.BibleAbbreviation,
-                r.Note, r.ClearOnActivate, resolutionName, offered, PlaylistNavigation.IsProjectable(r.ItemType, missing, resolutionName, mediaProblem),
-                r.MediaId, isMedia ? r.MediaKind?.ToLowerInvariant() : null, r.MediaStartMode, r.MediaOnEnd, r.MediaLoop, mediaProblem, isMedia ? r.MediaDurationMs : null));
+                r.Note, r.ClearOnActivate, resolutionName, offered, PlaylistNavigation.IsProjectable(r.ItemType, missing, resolutionName, mediaProblem, isPresentation && r.AvailableSlides > 0),
+                r.MediaId, isMedia ? r.MediaKind?.ToLowerInvariant() : null, r.MediaStartMode, r.MediaOnEnd, r.MediaLoop, mediaProblem, isMedia ? r.MediaDurationMs : null,
+                isPresentation ? r.PresentationId : null, isPresentation ? r.SlideCount : null, presentationProblem));
         }
         return new PlaylistDetail(head.Id, head.Name, head.ServiceDate, head.Notes, (int)head.Revision, ParseDate(head.CreatedAt), ParseDate(head.UpdatedAt),
             items.Count(i => i.IsMissing), items);
@@ -164,6 +168,12 @@ public sealed class PlaylistRepository(
                     ?? throw new PlaylistException(PlaylistErrorCodes.InvalidRequest, "La canción que se quiere añadir no existe.");
             }
 
+            if (prepared.ItemType == PlaylistItemTypes.Presentation)
+            {
+                // El título instantánea sale de la presentación; una que no existe no crea un elemento que nace «faltante».
+                title = await c.ExecuteScalarAsync<string?>(Write("SELECT Title FROM Presentations WHERE Id = @PresentationId", new { prepared.PresentationId }, tx, cancellationToken)).ConfigureAwait(false)
+                    ?? throw new PlaylistException(PlaylistErrorCodes.InvalidRequest, "La presentación que se quiere añadir no existe.");
+            }
             string? startMode = prepared.StartMode, onEnd = prepared.OnEnd;
             if (prepared.ItemType == PlaylistItemTypes.Media)
             {
@@ -179,11 +189,11 @@ public sealed class PlaylistRepository(
 
             var itemId = await c.ExecuteScalarAsync<long>(Write(
                 """
-                INSERT INTO PlaylistItems (PlaylistId, SequenceIndex, ItemType, Title, SongId, BookNumber, Chapter, VerseStart, VerseEnd, BibleAbbreviation, Note, ClearOnActivate, MediaId, MediaStartMode, MediaOnEnd, MediaLoop)
-                VALUES (@playlistId, @seq, @ItemType, @title, @SongId, @BookNumber, @Chapter, @VerseStart, @VerseEnd, @BibleAbbreviation, @Note, @ClearOnActivate, @MediaId, @startMode, @onEnd, @MediaLoop);
+                INSERT INTO PlaylistItems (PlaylistId, SequenceIndex, ItemType, Title, SongId, PresentationId, BookNumber, Chapter, VerseStart, VerseEnd, BibleAbbreviation, Note, ClearOnActivate, MediaId, MediaStartMode, MediaOnEnd, MediaLoop)
+                VALUES (@playlistId, @seq, @ItemType, @title, @SongId, @PresentationId, @BookNumber, @Chapter, @VerseStart, @VerseEnd, @BibleAbbreviation, @Note, @ClearOnActivate, @MediaId, @startMode, @onEnd, @MediaLoop);
                 SELECT last_insert_rowid();
                 """,
-                new { playlistId, seq = ids.Count, prepared.ItemType, title, prepared.SongId, prepared.BookNumber, prepared.Chapter, prepared.VerseStart, prepared.VerseEnd, prepared.BibleAbbreviation, prepared.Note, ClearOnActivate = prepared.ClearOnActivate ? 1 : 0, prepared.MediaId, startMode, onEnd, MediaLoop = prepared.MediaLoop ? 1 : 0 },
+                new { playlistId, seq = ids.Count, prepared.ItemType, title, prepared.SongId, prepared.PresentationId, prepared.BookNumber, prepared.Chapter, prepared.VerseStart, prepared.VerseEnd, prepared.BibleAbbreviation, prepared.Note, ClearOnActivate = prepared.ClearOnActivate ? 1 : 0, prepared.MediaId, startMode, onEnd, MediaLoop = prepared.MediaLoop ? 1 : 0 },
                 tx, cancellationToken)).ConfigureAwait(false);
 
             var total = ids.Count + 1;
@@ -297,9 +307,9 @@ public sealed class PlaylistRepository(
             var copied = await c.ExecuteAsync(Write(
                 """
                 INSERT INTO PlaylistItems (PlaylistId, SequenceIndex, ItemType, Title, SongId, PresentationId, BookNumber, Chapter, VerseStart, VerseEnd, BibleAbbreviation, Note, ClearOnActivate, MediaId, MediaStartMode, MediaOnEnd, MediaLoop)
-                SELECT @newId, ROW_NUMBER() OVER (ORDER BY pi.SequenceIndex, pi.Id) - 1, pi.ItemType, COALESCE(s.Title, m.Name, pi.Title), pi.SongId, pi.PresentationId,
+                SELECT @newId, ROW_NUMBER() OVER (ORDER BY pi.SequenceIndex, pi.Id) - 1, pi.ItemType, COALESCE(s.Title, m.Name, pr.Title, pi.Title), pi.SongId, pi.PresentationId,
                        pi.BookNumber, pi.Chapter, pi.VerseStart, pi.VerseEnd, pi.BibleAbbreviation, pi.Note, pi.ClearOnActivate, pi.MediaId, pi.MediaStartMode, pi.MediaOnEnd, pi.MediaLoop
-                FROM PlaylistItems pi LEFT JOIN Songs s ON s.Id = pi.SongId LEFT JOIN MediaItems m ON m.Id = pi.MediaId
+                FROM PlaylistItems pi LEFT JOIN Songs s ON s.Id = pi.SongId LEFT JOIN MediaItems m ON m.Id = pi.MediaId LEFT JOIN Presentations pr ON pr.Id = pi.PresentationId
                 WHERE pi.PlaylistId = @id AND pi.IsMissing = 0
                 ORDER BY pi.SequenceIndex, pi.Id
                 """, new { newId, id }, tx, cancellationToken)).ConfigureAwait(false);
@@ -370,7 +380,7 @@ public sealed class PlaylistRepository(
         var rows = new List<ItemRow>();
         await using var command = c.CreateCommand();
         command.Transaction = tx;
-        command.CommandText = $"SELECT {ItemColumns} FROM PlaylistItems pi LEFT JOIN Songs s ON s.Id = pi.SongId LEFT JOIN MediaItems m ON m.Id = pi.MediaId WHERE pi.PlaylistId = @playlistId ORDER BY pi.SequenceIndex, pi.Id";
+        command.CommandText = $"SELECT {ItemColumns} FROM PlaylistItems pi LEFT JOIN Songs s ON s.Id = pi.SongId LEFT JOIN MediaItems m ON m.Id = pi.MediaId LEFT JOIN Presentations pr ON pr.Id = pi.PresentationId WHERE pi.PlaylistId = @playlistId ORDER BY pi.SequenceIndex, pi.Id";
         command.Parameters.AddWithValue("@playlistId", playlistId);
         await using var r = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await r.ReadAsync(ct).ConfigureAwait(false))
@@ -380,17 +390,19 @@ public sealed class PlaylistRepository(
                 r.IsDBNull(7) ? null : (int)r.GetInt64(7), r.IsDBNull(8) ? null : (int)r.GetInt64(8), r.IsDBNull(9) ? null : (int)r.GetInt64(9), r.IsDBNull(10) ? null : (int)r.GetInt64(10),
                 r.IsDBNull(11) ? null : r.GetString(11), r.IsDBNull(12) ? null : r.GetString(12), r.GetInt64(13) != 0,
                 r.IsDBNull(16) ? null : r.GetInt64(16), r.IsDBNull(17) ? null : r.GetString(17), r.IsDBNull(18) ? null : r.GetString(18), !r.IsDBNull(19) && r.GetInt64(19) != 0,
-                r.IsDBNull(20) ? null : r.GetString(20), r.IsDBNull(21) ? null : r.GetString(21), r.IsDBNull(22) ? null : r.GetInt64(22)));
+                r.IsDBNull(20) ? null : r.GetString(20), r.IsDBNull(21) ? null : r.GetString(21), r.IsDBNull(22) ? null : r.GetInt64(22),
+                (int)r.GetInt64(24), (int)r.GetInt64(25)));
         return rows;
     }
 
     // ───────────────────────────── validación de un elemento ─────────────────────────────
 
     private sealed record Prepared(string ItemType, long? SongId, int? BookNumber, int? Chapter, int? VerseStart, int? VerseEnd, string? BibleAbbreviation, string Title, string? Note, bool ClearOnActivate,
-        long? MediaId = null, string? StartMode = null, string? OnEnd = null, bool MediaLoop = false);
+        long? MediaId = null, string? StartMode = null, string? OnEnd = null, bool MediaLoop = false, long? PresentationId = null);
 
     private static Prepared PrepareItem(PlaylistItemInput item)
     {
+        if (item.ItemType != PlaylistItemTypes.Presentation && item.PresentationId is not null) throw Invalid("Solo un elemento de presentación lleva una presentación.");
         if (item.ItemType != PlaylistItemTypes.Media && (item.MediaId is not null || item.StartMode is not null || item.OnEnd is not null || item.Loop))
             throw Invalid("Solo un elemento de medio lleva opciones de reproducción.");
         switch (item.ItemType)
@@ -402,6 +414,12 @@ public sealed class PlaylistRepository(
                 if (item.StartMode is not null && !PlaylistMediaOptions.IsStartMode(item.StartMode)) throw Invalid("«Al activarlo» debe ser PLAY (arranca solo) o READY (queda listo en pausa).");
                 if (item.OnEnd is not null && !PlaylistMediaOptions.IsOnEnd(item.OnEnd)) throw Invalid("«Al terminar» debe ser BACK (volver), STAY (quedarse) o NEXT (seguir).");
                 return new Prepared(PlaylistItemTypes.Media, null, null, null, null, null, null, "", null, false, mediaId, item.StartMode, item.OnEnd, item.Loop);
+
+            case PlaylistItemTypes.Presentation:
+                if (item.PresentationId is not { } presentationId || presentationId < 1) throw Invalid("Falta la presentación que se quiere añadir.");
+                if (item.SongId is not null || item.BookNumber is not null || item.Chapter is not null || item.VerseStart is not null || item.VerseEnd is not null || item.BibleAbbreviation is not null || item.Note is not null || item.ClearOnActivate)
+                    throw Invalid("Una presentación no lleva canción, referencia bíblica ni nota.");
+                return new Prepared(PlaylistItemTypes.Presentation, null, null, null, null, null, null, "", null, false, PresentationId: presentationId);
 
             case PlaylistItemTypes.Song:
                 if (item.SongId is not { } songId || songId < 1) throw Invalid("Falta la canción que se quiere añadir.");
@@ -425,7 +443,7 @@ public sealed class PlaylistRepository(
                 return new Prepared(PlaylistItemTypes.Note, null, null, null, null, null, null, PlaylistRules.NormalizeItemTitle(item.Title), PlaylistRules.NormalizeItemNote(item.Note), item.ClearOnActivate);
 
             default:
-                throw Invalid("El tipo de elemento debe ser canción, pasaje, nota o medio.");
+                throw Invalid("El tipo de elemento debe ser canción, pasaje, nota, medio o presentación.");
         }
     }
 
@@ -465,5 +483,5 @@ public sealed class PlaylistRepository(
     private sealed record ItemRow(
         long Id, long PlaylistId, int SequenceIndex, string ItemType, string Title, string StoredTitle, bool IsMissing, long? SongId, long? PresentationId,
         int? BookNumber, int? Chapter, int? VerseStart, int? VerseEnd, string? BibleAbbreviation, string? Note, bool ClearOnActivate,
-        long? MediaId, string? MediaStartMode, string? MediaOnEnd, bool MediaLoop, string? MediaKind, string? MediaStatus, long? MediaDurationMs);
+        long? MediaId, string? MediaStartMode, string? MediaOnEnd, bool MediaLoop, string? MediaKind, string? MediaStatus, long? MediaDurationMs, int SlideCount, int AvailableSlides);
 }
