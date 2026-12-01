@@ -27,9 +27,11 @@ internal interface IOutputController
     void RetryBackground();
     /// <summary>Muestra un slide (ya validado). No cambia el modo maestro: si está en Black/Clear/Logo no se ve hasta volver a Live.</summary>
     /// <summary><paramref name="origin"/>: de qué elemento de una lista viene (solo ids), o nulo si no viene de una lista.</summary>
-    void ShowContent(IReadOnlyList<string> blocks, TextTheme theme, int transitionMs, SlideOrigin? origin = null);
+    /// <summary><paramref name="order"/> = número de llegada (0 = ahora): un cambio de contenido numerado ANTES de otro ya aplicado se IGNORA (<see cref="ContentOrderGuard"/>); devuelve false si se ignoró.</summary>
+    bool ShowContent(IReadOnlyList<string> blocks, TextTheme theme, int transitionMs, SlideOrigin? origin = null, long order = 0);
     /// <summary>Quita el slide del estado (queda solo el fondo).</summary>
-    void ClearContent(int transitionMs);
+    /// <summary>Devuelve false si se ignoró por llegar DESPUÉS de un cambio de contenido posterior (<see cref="ContentOrderGuard"/>).</summary>
+    bool ClearContent(int transitionMs, long order = 0);
     /// <summary>
     /// Muestra una alerta (ya validada y normalizada por el handler; <paramref name="durationSec"/> 0 = «hasta quitarla», con tope). Solo toca memoria: nunca espera a la BD ni al disco.
     /// Devuelve false si se IGNORÓ porque el operador quitó la alerta DESPUÉS de pedir esta (ver <see cref="AlertEngine"/>). Con la salida en pausa lanza <see cref="IpcException"/>
@@ -118,6 +120,7 @@ internal sealed partial class OutputController : IOutputController
     private string? _displayId;          // monitor asignado a la salida (en modo ventana, donde se colocó)
     private bool _windowed;
     private readonly OutputPauseState _pause = new();   // solo bajo _gate
+    private readonly ContentOrderGuard _contentOrder = new();   // solo bajo _gate (ver ApplyContent)
     private ScreenRect? _appliedArea;    // rectángulo del monitor al que se ajustó la ventana a pantalla completa (solo bajo _gate); null en ventana normal
     private string? _hotkey;
     private IReadOnlyList<HotkeyStatus> _backupHotkeys = [];
@@ -180,17 +183,32 @@ internal sealed partial class OutputController : IOutputController
         Publish();
     }
 
-    public void ShowContent(IReadOnlyList<string> blocks, TextTheme theme, int transitionMs, SlideOrigin? origin = null)
+    public bool ShowContent(IReadOnlyList<string> blocks, TextTheme theme, int transitionMs, SlideOrigin? origin = null, long order = 0)
     {
         var slide = new Slide($"s{Interlocked.Increment(ref _slideCounter)}", [.. blocks.Select(b => new TextBlock(b))], theme, origin);
-        lock (_gate) _state = _state.WithSlide(slide, transitionMs);
-        Publish();
+        order = order > 0 ? order : _clock.Next();      // sin número (llamada interna): cuenta como «ahora», posterior a todo lo ya numerado
+        return ApplyContent(state => ContentChanges.Show(state, _contentOrder, order, slide, transitionMs));
     }
 
-    public void ClearContent(int transitionMs)
+    public bool ClearContent(int transitionMs, long order = 0)
     {
-        lock (_gate) _state = _state.WithoutSlide(transitionMs);
+        order = order > 0 ? order : _clock.Next();
+        return ApplyContent(state => ContentChanges.Clear(state, _contentOrder, order, transitionMs));
+    }
+
+    /// <summary>
+    /// TODO cambio de contenido pasa por aquí: bajo el candado del estado, la guarda de orden decide si se aplica (un presentation.show del carril lento numerado antes de una Esc ya aplicada se IGNORA). Sin número (0) cuenta como «ahora».
+    /// </summary>
+    private bool ApplyContent(Func<OutputState, OutputState?> change)
+    {
+        lock (_gate)
+        {
+            var next = change(_state);
+            if (next is null) return false;
+            _state = next;
+        }
         Publish();
+        return true;
     }
 
     public void ReportBackgroundFailure(string mediaUrl, BackgroundFailureReason reason, string? detail)

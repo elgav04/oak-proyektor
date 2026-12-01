@@ -142,7 +142,7 @@ internal sealed class OutputShowContentHandler(IOutputController output) : IIpcH
     {
         var p = request.GetPayload<OutputShowContentPayload>();
         if (ContentValidator.ValidateSlide(p.Blocks, p.Theme, p.TransitionMs, p.Origin) is { } problem) throw new IpcException("output.invalidContent", problem);
-        output.ShowContent(p.Blocks, p.Theme, p.TransitionMs, p.Origin);
+        output.ShowContent(p.Blocks, p.Theme, p.TransitionMs, p.Origin, request.Order);
         return Task.FromResult<object?>(null);
     }
 }
@@ -155,7 +155,7 @@ internal sealed class OutputClearContentHandler(IOutputController output) : IIpc
     {
         var p = request.GetPayload<OutputClearContentPayload>();
         if (ContentValidator.ValidateTransition(p.TransitionMs, "Contenido") is { } problem) throw new IpcException("output.invalidContent", problem);
-        output.ClearContent(p.TransitionMs);
+        output.ClearContent(p.TransitionMs, request.Order);
         return Task.FromResult<object?>(null);
     }
 }

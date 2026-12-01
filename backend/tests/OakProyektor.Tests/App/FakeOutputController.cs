@@ -20,8 +20,27 @@ internal sealed class FakeOutputController : IOutputController
     public void SetBackground(BackgroundLayer background) { Calls.Add("background:" + background.Kind); Backgrounds.Add(background); }
     public void RetryBackground() => Calls.Add("retryBackground");
     public SlideOrigin? LastOrigin { get; private set; }
-    public void ShowContent(IReadOnlyList<string> blocks, TextTheme theme, int transitionMs, SlideOrigin? origin = null) { LastOrigin = origin; Calls.Add($"showContent:{blocks.Count}:{transitionMs}"); }
-    public void ClearContent(int transitionMs) => Calls.Add($"clearContent:{transitionMs}");
+    private readonly ContentOrderGuard _contentOrder = new();
+    private long _fakeClock = long.MaxValue / 2;     // «ahora» para quien llama sin número: siempre posterior a los que sí lo traen (como el controlador real, que toma el siguiente del reloj)
+    private readonly object _contentLock = new();
+    /// <summary>Como el controlador real: el cambio pasa por <see cref="ContentChanges"/> (la MISMA guarda de orden) y solo se anota en <see cref="Calls"/> si se aplicó.</summary>
+    public bool ShowContent(IReadOnlyList<string> blocks, TextTheme theme, int transitionMs, SlideOrigin? origin = null, long order = 0)
+    {
+        lock (_contentLock)
+        {
+            var slide = new Slide($"s{blocks.Count}", [.. blocks.Select(b => new TextBlock(b))], theme, origin);
+            if (ContentChanges.Show(State, _contentOrder, order > 0 ? order : ++_fakeClock, slide, transitionMs) is not { } next) { Calls.Add("showContent:IGNORED"); return false; }
+            State = next; LastOrigin = origin; Calls.Add($"showContent:{blocks.Count}:{transitionMs}"); return true;
+        }
+    }
+    public bool ClearContent(int transitionMs, long order = 0)
+    {
+        lock (_contentLock)
+        {
+            if (ContentChanges.Clear(State, _contentOrder, order > 0 ? order : ++_fakeClock, transitionMs) is not { } next) { Calls.Add("clearContent:IGNORED"); return false; }
+            State = next; Calls.Add($"clearContent:{transitionMs}"); return true;
+        }
+    }
     /// <summary>Las alertas recibidas (texto ya normalizado, modo, duración y número de llegada), en orden.</summary>
     public List<(string Text, AlertMode Mode, int DurationSec, long Order)> Alerts { get; } = [];
     /// <summary>Si es false, <c>ShowAlert</c> responde «ignorada» (como cuando el operador la quitó después de pedirla).</summary>
