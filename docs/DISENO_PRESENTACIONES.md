@@ -591,7 +591,24 @@ Ninguna: las cinco de la ronda anterior están respondidas (ver «Respuestas del
 7. `Slide.image`, `ContentValidator`, `OutputState.schemaVersion = 5`, **`ContentOrderGuard`** (con las pruebas 1–5 del §7.1), `presentation.show`/`goto` con la sesión y `output.reportContentFailure`/`contentFailed`. Pruebas de C#. *Commit.* (La guarda va en su propio commit anterior, para que la mutación sea clara.)
 8. Salida: `ContentSlot` con imagen, decodificación antes del fundido, precarga con presupuesto de memoria y liberación, Freeze, `reportContentFailure`. Pruebas de JS. *Commit.*
 
-**Etapa 5 — Panel.**
+**Etapa 5 — Panel: HECHA (2026-12-01).**
+- Pestaña «Presentaciones» (`control/presentations/`): «Elegir archivo…» (`presentation.pickFile`: diálogo nativo de Photino, que vuelve al instante y entrega la ruta por `presentation.filePicked`), o pegar la ruta; barra de progreso por diapositiva y Cancelar; mensajes por caso; «Actualizar» / «Crear nueva»; borrar avisando de las listas; cuadrícula de miniaturas con la diapositiva EN PANTALLA y la SIGUIENTE marcadas.
+- **Arrastrar un archivo al panel NO es posible:** la página (WebView2 dentro de Photino) no recibe la ruta real de un archivo arrastrado ni de un selector HTML, y subir los bytes por el IPC no se hizo (hasta 100 MiB en base64). Se impide que el navegador lo abra (reemplazaría el panel) y se explica cómo importarlo.
+- Elemento `PRESENTATION` en las listas (modos EN VIVO y EDITAR): backend (`PlaylistItems.PresentationId`, título, `slideCount`, `presentationProblem`, proyectable), alta, duplicar, borrar → «Falta», tira de miniaturas, «seguir con el siguiente» según `onItemEnd`.
+- `SlideImage` lleva `presentationId` e `index`: el panel deriva «qué presentación y qué diapositiva están en vivo» del estado confirmado.
+- **Control remoto (clicker):** AvPág/RePág, →/←, Inicio/Fin pasan de diapositiva desde CUALQUIER pestaña mientras la presentación SE VE. Se escucha en la fase de captura y se detiene la pulsación, para que la pestaña abierta no la atienda también. Con Ctrl/Alt/Mayús no se interpreta nada (Ctrl+→ sigue siendo «elemento siguiente» de la lista), ni con el foco en un cuadro de texto; con Texto limpio, Negro, Logo o la salida en pausa las teclas vuelven a ser de cada pestaña. Choca con: → / AvPág de la Biblia (página siguiente), → / AvPág de Canciones y Lista (diapositiva siguiente) → mientras hay una presentación visible mandan ellas.
+- Ráfagas: el último pedido gana (envío agrupado cada 60 ms; `show` en vuelo sin `goto` hasta su eco; un `show` sin eco no se repite solo).
+
+**Cómo hacer una prueba de escritorio con presentaciones REALES de la iglesia, sin proyector:**
+1. Compilar y arrancar en Debug con datos aparte (`$env:OAK_DATA_DIR="C:\Temp\oak-prueba"`), con PowerPoint CERRADO para importar .pptx/.ppt (o importar el PDF exportado).
+2. Pestaña «Salida»: abrir la salida en ventana normal (con un solo monitor se abre así) o en un segundo monitor SIN proyector físico.
+3. Importar cada presentación real; mirar el aviso de ocultas omitidas y de páginas en gris; comparar cada diapositiva con la original (fuentes, imágenes, proporción 4:3 con franjas negras).
+4. Proyectar con clic en miniaturas y con AvPág/RePág (o el control remoto real); pasar rápido; comprobar que queda la última pedida y que el panel no se traba.
+5. Probar Negro / Texto limpio / Logo / Congelar / alerta / Esc con una diapositiva en pantalla, y la emergencia (Ctrl+Alt+Shift+M).
+6. Añadir la presentación a una lista, activar con Enter, avanzar con →, llegar al final («FIN» o siguiente), y borrarla avisando de las listas.
+7. Revisar el registro (`<datos>\logs`): sin títulos ni rutas, solo ids y conteos.
+
+**Etapa 5 (detalle original).**
 9. Pestaña «Presentaciones» (importar con progreso y cancelar, decisión de reimportación, volver a convertir, tira de miniaturas virtualizada, renombrar, borrar, avisos de proporción, de ocultas y de diapositivas faltantes). Pruebas de JS. *Commit.*
 10. Elemento `PRESENTATION` en las listas: añadir (modo EDITAR), activo derivado del `origin`, navegación y atajos, insignia derivada, faltantes, `onItemEnd`. Pruebas. *Commit.*
 

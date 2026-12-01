@@ -44,7 +44,7 @@ export function createListBackend(options = {}) {
   };
 
   const envelope = (kind, type, payload, id = crypto.randomUUID()) => JSON.stringify({ v: V, id, kind, type, payload });
-  const reply = (req, result) => deliver(envelope("reply", req.type, { ok: true, result, error: null }, req.id));
+  const reply = (req, result, error = null) => deliver(envelope("reply", req.type, error ? { ok: false, result: null, error } : { ok: true, result, error: null }, req.id));
   const fail = (req, code, message) => deliver(envelope("reply", req.type, { ok: false, result: null, error: { code, message } }, req.id));
   const event = (type, payload) => deliver(envelope("event", type, payload));
 
@@ -65,6 +65,9 @@ export function createListBackend(options = {}) {
   };
 
   /** Un medio de la biblioteca (video o audio). */
+  // Presentaciones (v20): `slides` = una lista de booleanos «falta la imagen».
+  const presentations = new Map();
+  const addPresentation = (id, title, slides) => { presentations.set(id, { title, slides: slides.map((missing) => ({ missing })), revision: 1 }); return id; };
   const addMedia = (id, kind, name) => { state.library.set(id, { kind, name }); return id; };
 
   /** Una lista con elementos: `{ song: id }`, `{ passage: [book, chapter, start, end?, bible] }`, `{ note: "título", text?, clear? }` o `{ media: id, startMode?, onEnd?, loop?, problem? }` (v19). */
@@ -76,7 +79,7 @@ export function createListBackend(options = {}) {
   };
   const addItem = (listId, spec) => {
     const list = lists.get(listId);
-    const base = { id: nextItemId++, position: list.items.length, songId: null, bookNumber: null, chapter: null, verseStart: null, verseEnd: null, bibleAbbreviation: null, note: null, clearOnActivate: false, resolution: null, offeredBible: null, isMissing: false, mediaId: null, mediaKind: null, startMode: null, onEnd: null, loop: false, mediaProblem: null, durationMs: null };
+    const base = { id: nextItemId++, position: list.items.length, songId: null, bookNumber: null, chapter: null, verseStart: null, verseEnd: null, bibleAbbreviation: null, note: null, clearOnActivate: false, resolution: null, offeredBible: null, isMissing: false, mediaId: null, mediaKind: null, startMode: null, onEnd: null, loop: false, mediaProblem: null, durationMs: null, presentationId: null, slideCount: null, presentationProblem: null };
     let item;
     if (spec.song !== undefined) item = { ...base, itemType: "song", songId: spec.song, title: spec.title ?? songs.get(spec.song)?.title ?? "Canción" };
     else if (spec.passage) { const [b, c, s, e, bible] = spec.passage; item = { ...base, itemType: "passage", title: spec.title ?? `Libro ${b} ${c}:${s}${e ? `-${e}` : ""}`, bookNumber: b, chapter: c, verseStart: s, verseEnd: e ?? null, bibleAbbreviation: bible, forcedResolution: spec.resolution ?? null }; }
@@ -84,20 +87,27 @@ export function createListBackend(options = {}) {
       const m = state.library.get(spec.media);
       item = { ...base, itemType: "media", mediaId: spec.media, title: spec.title ?? m?.name ?? "Medio", mediaKind: m?.kind ?? "video", startMode: spec.startMode ?? (m?.kind === "audio" ? "READY" : "PLAY"), onEnd: spec.onEnd ?? "BACK", loop: spec.loop ?? false, mediaProblem: spec.problem ?? null, durationMs: 5000 };
     }
+    else if (spec.presentation !== undefined) {
+      const p = presentations.get(spec.presentation);
+      item = { ...base, itemType: "presentation", presentationId: spec.presentation, title: spec.title ?? p?.title ?? "Presentación", slideCount: p?.slides.length ?? 0 };
+    }
     else item = { ...base, itemType: "note", title: spec.note, note: spec.text ?? null, clearOnActivate: spec.clear ?? false };
     list.items.push(item);
     return item;
   };
   const view = (list) => {
     const items = list.items.map((it, i) => {
-      const missing = (it.itemType === "song" && !songs.has(it.songId)) || (it.itemType === "media" && (!state.library.has(it.mediaId) || it.mediaProblem !== null));
+      const pres = it.itemType === "presentation" ? presentations.get(it.presentationId) : null;
+      const available = pres ? pres.slides.filter((s) => !s.missing).length : 0;
+      const missing = (it.itemType === "song" && !songs.has(it.songId)) || (it.itemType === "media" && (!state.library.has(it.mediaId) || it.mediaProblem !== null)) || (it.itemType === "presentation" && !pres);
       const installed = state.installedBibles.includes(it.bibleAbbreviation);
       const resolution = it.itemType !== "passage" ? null : (it.forcedResolution ?? (installed ? "resolved" : "bibleNotInstalled"));
       const offeredBible = resolution === "bibleNotInstalled" && state.installedBibles.includes(state.bibleSettings.defaultBible) ? state.bibleSettings.defaultBible : null;
-      const projectable = it.itemType === "song" || it.itemType === "media" ? !missing : it.itemType === "passage" ? resolution === "resolved" : false;
+      const projectable = it.itemType === "song" || it.itemType === "media" ? !missing : it.itemType === "passage" ? resolution === "resolved" : it.itemType === "presentation" ? !missing && available > 0 : false;
       const { forcedResolution, ...rest } = it;
       void forcedResolution;
-      return { ...rest, position: i, title: it.itemType === "song" && !missing ? songs.get(it.songId).title : it.title, isMissing: missing, resolution, offeredBible, projectable };
+      const presentationProblem = it.itemType !== "presentation" ? null : !pres ? "missingPresentation" : available < pres.slides.length ? "missingSlides" : null;
+      return { ...rest, position: i, title: it.itemType === "song" && !missing ? songs.get(it.songId).title : pres ? pres.title : it.title, isMissing: missing, resolution, offeredBible, projectable, slideCount: pres ? pres.slides.length : it.slideCount, presentationProblem };
     });
     return { id: list.id, name: list.name, serviceDate: list.serviceDate, notes: list.notes, revision: list.revision, createdAt: list.createdAt, updatedAt: list.updatedAt, missingCount: items.filter((i) => i.isMissing).length, items };
   };
@@ -130,6 +140,16 @@ export function createListBackend(options = {}) {
     queries.push(req);
     switch (req.type) {
       case "playlist.getSettings": return reply(req, state.playlistSettings);
+      case "presentation.list": {
+        const items = [...presentations.entries()].map(([id, p]) => ({ id, title: p.title, sourceType: "pptx", originalFileName: null, sourceBytes: 1000, slideCount: p.slides.length, skippedHidden: 0, missingSlides: p.slides.filter((s) => s.missing).length, originalMissing: false, longSidePx: 1920, imagesBytes: 1000, revision: p.revision, thumbnailUrl: null, createdAt: "t", updatedAt: "t" }));
+        return reply(req, { items, truncated: false, totalItems: items.length });
+      }
+      case "presentation.getCapabilities": return reply(req, { pdf: true, powerPoint: { state: "available", version: "16.0" }, longSidePx: 1920, maxSourceMiB: 100, maxSlides: 100 });
+      case "presentation.get": {
+        const p = presentations.get(req.payload.id);
+        if (!p) return reply(req, null, { code: "presentation.notFound", message: "La presentación ya no existe." });
+        return reply(req, { item: { id: req.payload.id, title: p.title, slideCount: p.slides.length, revision: p.revision }, slides: p.slides.map((s, index) => ({ index, mediaId: 1000 + index, thumbnailUrl: s.missing ? null : `file:///c/thumbs/${index}.jpg`, width: 1920, height: 1080, missing: s.missing })), mixedAspect: false, usedInLists: p.usedInLists ?? [] });
+      }
       case "audio.getState": return reply(req, audioPayload());
       case "song.getSettings": return reply(req, state.songSettings);
       case "bible.getSettings": return reply(req, state.bibleSettings);
@@ -181,7 +201,7 @@ export function createListBackend(options = {}) {
       const d = p.item; if (list.items.length >= 100) return failed(cmd, "playlist.full", "La lista ya tiene 100 elementos.");
       if (d.itemType === "song" && !songs.has(d.songId)) return failed(cmd, "playlist.invalidRequest", "La canción que se quiere añadir no existe.");
       if (d.itemType === "media" && !state.library.has(d.mediaId)) return failed(cmd, "playlist.invalidRequest", "El medio que se quiere añadir no existe en la biblioteca.");
-      const spec = d.itemType === "media" ? { media: d.mediaId, startMode: d.startMode ?? undefined, onEnd: d.onEnd ?? undefined, loop: d.loop } : d.itemType === "song" ? { song: d.songId } : d.itemType === "passage" ? { passage: [d.bookNumber, d.chapter, d.verseStart, d.verseEnd, d.bibleAbbreviation], title: d.title ?? undefined } : { note: d.title, text: d.note, clear: d.clearOnActivate };
+      const spec = d.itemType === "media" ? { media: d.mediaId, startMode: d.startMode ?? undefined, onEnd: d.onEnd ?? undefined, loop: d.loop } : d.itemType === "song" ? { song: d.songId } : d.itemType === "presentation" ? { presentation: d.presentationId } : d.itemType === "passage" ? { passage: [d.bookNumber, d.chapter, d.verseStart, d.verseEnd, d.bibleAbbreviation], title: d.title ?? undefined } : { note: d.title, text: d.note, clear: d.clearOnActivate };
       const item = addItem(listId, spec);
       list.items.pop();
       const at = p.position ?? list.items.length;
@@ -233,6 +253,18 @@ export function createListBackend(options = {}) {
         return;
       case "output.clearContent": state.slide = null; if (options.autoConfirm !== false) confirm(); return;
       case "playlist.setSettings": state.playlistSettings = { ...cmd.payload }; return;
+      case "presentation.show": case "presentation.goto": {
+        const p = cmd.payload;
+        const pres = presentations.get(p.presentationId);
+        if (cmd.type === "presentation.goto" && state.presSession !== p.presentationId) return event("command.failed", { commandId: cmd.id, commandType: cmd.type, error: { code: "presentation.notLoaded", message: "La presentación no está abierta en la salida: ábrela de nuevo." } });
+        if (!pres) return event("command.failed", { commandId: cmd.id, commandType: cmd.type, error: { code: "presentation.notFound", message: "La presentación ya no existe." } });
+        if (cmd.type === "presentation.show") state.presSession = p.presentationId;
+        if (pres.slides[p.index]?.missing) return event("command.failed", { commandId: cmd.id, commandType: cmd.type, error: { code: "presentation.slideMissing", message: `La diapositiva ${p.index + 1} no está disponible (falta el archivo).` } });
+        state.slide = { id: `p${++slideCounter}`, blocks: [], theme: THEME, origin: p.origin ?? null, image: { url: `file:///c/media/${p.presentationId}-${p.index}.png`, preload: [], presentationId: p.presentationId, index: p.index } };
+        state.transitionMs = p.transitionMs ?? 200;
+        if (options.autoConfirm !== false) confirm();
+        return;
+      }
       case "media.play": {
         const p = cmd.payload; const m = state.library.get(p.mediaId);
         if (!m) return event("command.failed", { commandId: cmd.id, commandType: cmd.type, error: { code: "media.notFound", message: "Ese medio ya no está en la biblioteca." } });
@@ -268,6 +300,8 @@ export function createListBackend(options = {}) {
     addSong, addChapter, addList, addItem,
     sent: (type) => commands.filter((c) => c.type === type),
     shows: () => commands.filter((c) => c.type === "output.showContent"),
+    presentationShows: () => commands.filter((c) => c.type === "presentation.show"),
+    presentationGotos: () => commands.filter((c) => c.type === "presentation.goto"),
     confirm,
     /** El estado de salida que vería el panel (el último confirmado). */
     output: () => state.output,
@@ -277,7 +311,7 @@ export function createListBackend(options = {}) {
     showForeign: (text) => { state.slide = { id: `f${++slideCounter}`, blocks: [{ text }], theme: THEME, origin: null }; return confirm(); },
     /** El estado trae un origen a mano (de otra lista, de un elemento que no existe…). */
     showOrigin: (origin, text = "texto sintético") => { state.slide = { id: `o${++slideCounter}`, blocks: [{ text }], theme: THEME, origin }; return confirm(); },
-    event, addMedia,
+    event, addMedia, addPresentation, presentations,
     /** El video o la pista TERMINÓ (lo que haría el backend): `back` lo quita, `stay` y `next` lo dejan terminado; con `next` y origen avisa al panel (`media.ended`). */
     endMedia: (target) => {
       const cur = target === "foreground" ? state.foreground : state.track;
