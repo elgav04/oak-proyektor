@@ -3,7 +3,9 @@ import type { OutputState } from "@/ipc/protocol";
 import type { BackgroundFailure } from "./background/engine";
 import { OutputErrorBoundary } from "./OutputErrorBoundary";
 import type { ForegroundReport } from "./foreground/player";
+import type { ContentFailure } from "./layers/ContentLayer";
 import { OutputBackground, OutputForeground, OutputFrame, OutputVideo } from "./OutputStage";
+import type { SlideImages } from "./slideImages";
 
 /**
  * Pinta el snapshot recibido; si no se puede pintar, conserva lo último que sí se pintó.
@@ -19,11 +21,16 @@ export function OutputScreen({
   seq,
   onBackgroundFailure,
   onForegroundReport,
+  onContentFailure,
+  images,
 }: {
   state: OutputState | null;
   seq: number | null;
   onBackgroundFailure?: (failure: BackgroundFailure) => void;
   onForegroundReport?: (report: ForegroundReport) => void;
+  /** v20: la imagen de una diapositiva no se pudo cargar; la salida conservó lo anterior. */
+  onContentFailure?: (failure: ContentFailure) => void;
+  images?: SlideImages;
 }) {
   const lastPainted = useRef<OutputState | null>(null);
   const remember = useCallback((painted: OutputState | null) => {
@@ -35,8 +42,8 @@ export function OutputScreen({
       <OutputBackground state={state} onBackgroundFailure={onBackgroundFailure} />
       {/* El video en primer plano también va FUERA del boundary (un error al pintar el texto no lo desmonta ni lo reinicia); su lugar entre el contenido y las alertas lo da el CSS (z-index). */}
       <OutputVideo state={state} onReport={onForegroundReport} />
-      <OutputErrorBoundary resetKey={seq} fallback={() => <OutputForeground state={lastPainted.current} />}>
-        <OutputForeground state={state} onPainted={remember} />
+      <OutputErrorBoundary resetKey={seq} fallback={() => <OutputForeground state={lastPainted.current} onContentFailure={onContentFailure} images={images} />}>
+        <OutputForeground state={state} onPainted={remember} onContentFailure={onContentFailure} images={images} />
       </OutputErrorBoundary>
     </OutputFrame>
   );

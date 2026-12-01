@@ -6,7 +6,8 @@ import { coversBackground, useBackgroundSuspended } from "./foreground/cover";
 import type { ForegroundReport } from "./foreground/player";
 import { BackgroundLayer } from "./layers/BackgroundLayer";
 import { ForegroundLayer } from "./layers/ForegroundLayer";
-import { ContentLayer } from "./layers/ContentLayer";
+import { ContentLayer, type ContentFailure } from "./layers/ContentLayer";
+import type { SlideImages } from "./slideImages";
 import { OverlayLayer } from "./layers/OverlayLayer";
 import { visibilityFor } from "./visibility";
 
@@ -64,7 +65,17 @@ export function OutputVideo({ state, onReport }: { state: OutputState | null; on
 }
 
 /** Capas 2 y 3 y las cortinas de Black y Logo: lo que SÍ puede fallar al pintar un snapshot y por eso va dentro del boundary. */
-export function OutputForeground({ state, onPainted }: { state: OutputState | null; onPainted?: (state: OutputState | null) => void }) {
+export function OutputForeground({
+  state,
+  onPainted,
+  onContentFailure,
+  images,
+}: {
+  state: OutputState | null;
+  onPainted?: (state: OutputState | null) => void;
+  onContentFailure?: (failure: ContentFailure) => void;
+  images?: SlideImages;
+}) {
   useEffect(() => {
     onPainted?.(state);
   }, [state, onPainted]);
@@ -72,7 +83,7 @@ export function OutputForeground({ state, onPainted }: { state: OutputState | nu
   const visible = visibilityFor(state?.master ?? "black");
   return (
     <>
-      <ContentLayer key="content" content={state?.content ?? NO_CONTENT} visible={visible.content} />
+      <ContentLayer key="content" content={state?.content ?? NO_CONTENT} visible={visible.content} onContentFailure={onContentFailure} images={images} />
       <OverlayLayer key="overlays" overlays={state?.overlays ?? NO_OVERLAYS} visible={visible.overlays} />
       {/* El fondo no se desmonta con Black/Logo: se cubre (el video sigue reproduciéndose por debajo y reaparece sin reiniciarse). */}
       <div className="curtain curtain-black" data-layer="black" style={{ display: visible.black || state === null ? "block" : "none" }} />

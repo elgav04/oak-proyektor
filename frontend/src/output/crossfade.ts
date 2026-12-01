@@ -73,6 +73,7 @@ export function assertRenderableSlide(slide: Slide | null): void {
   };
   if (typeof slide.id !== "string") bad("id");
   if (!Array.isArray(slide.blocks)) bad("blocks");
+  if (slide.image && (typeof slide.image.url !== "string" || !Array.isArray(slide.image.preload))) bad("imagen");
   for (const block of slide.blocks) if (typeof (block as { text: unknown }).text !== "string") bad("el texto de un bloque no es una cadena");
   const theme = slide.theme as unknown as Record<string, unknown> | null;
   if (typeof theme !== "object" || theme === null) bad("theme");

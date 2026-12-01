@@ -6,6 +6,7 @@ import type { BackgroundFailure } from "./background/engine";
 import { isEmergencyKey, isHideAlertKey, isSilenceKey } from "./emergency";
 import type { ForegroundReport } from "./foreground/player";
 import { nextView, type OutputView as View } from "./freeze";
+import type { ContentFailure } from "./layers/ContentLayer";
 import { OutputScreen } from "./OutputScreen";
 
 /** La salida es "tonta": recibe snapshots por IPC y los pinta; nada más. */
@@ -57,6 +58,11 @@ export function OutputView() {
     ipc.send("output.reportBackgroundFailure", { mediaUrl: failure.mediaUrl, reason: failure.reason, detail: failure.detail });
   }, []);
 
+  // La imagen de una diapositiva no se pudo cargar (la salida conservó lo anterior): solo se avisa con el código; el backend le dice al panel cuál fue.
+  const reportContent = useCallback((failure: ContentFailure): void => {
+    ipc.send("output.reportContentFailure", { slideId: failure.slideId, reason: failure.reason });
+  }, []);
+
   // El video en primer plano informa su posición y estado REALES (≈ 4 por segundo mientras suena, y al instante en cada cambio): el backend decide qué hacer al terminar o fallar.
   const reportForeground = useCallback((report: ForegroundReport): void => {
     ipc.send("media.reportProgress", { id: report.id, positionMs: report.positionMs, durationMs: report.durationMs, state: report.state, errorCode: report.errorCode });
@@ -64,7 +70,7 @@ export function OutputView() {
 
   return (
     <>
-      <OutputScreen state={view?.shown ?? null} seq={view?.seq ?? null} onBackgroundFailure={reportFailure} onForegroundReport={reportForeground} />
+      <OutputScreen state={view?.shown ?? null} seq={view?.seq ?? null} onBackgroundFailure={reportFailure} onForegroundReport={reportForeground} onContentFailure={reportContent} />
       {view?.panelAlert === true && (
         // Aviso discreto, solo si el operador lo configuró: el panel está atascado pero la salida sigue proyectando.
         <div
