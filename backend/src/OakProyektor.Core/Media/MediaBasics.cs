@@ -4,7 +4,12 @@ using System.Text;
 namespace OakProyektor.Core.Media;
 
 /// <summary>Tipo de un elemento de la BIBLIOTECA de medios (protocolo v17). No confundir con <c>Output.MediaKind</c>, que solo distingue imagen/video al servir un fondo.</summary>
-public enum MediaItemKind { Video, Audio, Image }
+public enum MediaItemKind
+{
+    Video, Audio, Image,
+    /// <summary>v20: el ORIGINAL conservado de una presentación (.pptx/.ppt/.pdf). Es una fila OCULTA (<c>Source = Presentation</c>): nunca se lista, se reproduce ni se usa de fondo.</summary>
+    Document,
+}
 
 /// <summary>
 /// <c>Pending</c>: copiado, aún sin verificar en el reproductor del panel. <c>Ok</c>: se reproduce en este equipo. <c>Unsupported</c>: se guardó pero NO se puede proyectar (con su motivo en
@@ -76,7 +81,7 @@ public sealed record MediaItem(
     long Id, MediaItemKind Kind, string Name, long? FolderId, string OriginalFileName, string Ext, long Bytes, string Sha256,
     long? DurationMs, int? Width, int? Height, string? Container, string? VideoCodec, string? AudioCodec, bool HasAudio,
     MediaStatus Status, string? StatusCode, bool HasThumbnail, int Revision, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
-    MediaSource Source = MediaSource.Import, bool IsDocument = false);
+    MediaSource Source = MediaSource.Import);
 
 public sealed record MediaFolder(long Id, string Name, int ItemCount);
 

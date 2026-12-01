@@ -3,7 +3,7 @@ import type { MediaItemDto, MediaItemKind } from "@/ipc/protocol";
 /** Alto fijo de cada fila de la lista virtualizada. */
 export const MEDIA_ROW_HEIGHT = 68;
 
-export const KIND_LABELS: Record<MediaItemKind, string> = { video: "Video", audio: "Audio", image: "Imagen" };
+export const KIND_LABELS: Record<MediaItemKind, string> = { video: "Video", audio: "Audio", image: "Imagen", document: "Documento" };
 
 /** «1,4 GB», «320 MB», «45 KB». Base 1024 (como el sistema operativo). */
 export function formatBytes(bytes: number): string {

@@ -209,7 +209,7 @@ public sealed class MediaRepository(
             await LockAsync(c, tx, ct).ConfigureAwait(false);
             var current = await ReadOneAsync(c, tx, "Id = @v", id, ct).ConfigureAwait(false) ?? throw NotFound();
             if (current.Source == MediaSource.Import) return current;
-            if (current.IsDocument) throw Managed();
+            if (current.Kind == MediaItemKind.Document) throw Managed();
             if (folderId is { } f && await c.ExecuteScalarAsync<long>(Write("SELECT COUNT(*) FROM MediaFolders WHERE Id = @f", new { f }, tx, ct)).ConfigureAwait(false) == 0)
                 throw new MediaException(MediaErrorCodes.FolderNotFound, "La carpeta no existe.");
             await c.ExecuteAsync(Write("UPDATE MediaItems SET Source = 'IMPORT', Name = @clean, FolderId = @folderId, Revision = Revision + 1, UpdatedAt = @now WHERE Id = @id AND Source = 'PRESENTATION'",
@@ -310,10 +310,10 @@ public sealed class MediaRepository(
 
     private static string EscapeLike(string s) => s.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
 
-    public static string KindName(MediaItemKind k) => k switch { MediaItemKind.Video => "VIDEO", MediaItemKind.Audio => "AUDIO", _ => "IMAGE" };
+    public static string KindName(MediaItemKind k) => k switch { MediaItemKind.Video => "VIDEO", MediaItemKind.Audio => "AUDIO", MediaItemKind.Document => "DOCUMENT", _ => "IMAGE" };
     public static string StatusName(MediaStatus s) => s switch { MediaStatus.Pending => "PENDING", MediaStatus.Ok => "OK", MediaStatus.Unsupported => "UNSUPPORTED", _ => "MISSING" };
-    // Un documento (el original de una presentación, Kind = 'DOCUMENT') NO es de la biblioteca: sale como Image con IsDocument = true (el enum del protocolo no cambia hasta la v20) y nunca se muestra.
-    private static MediaItemKind KindOf(string s) => s switch { "VIDEO" => MediaItemKind.Video, "AUDIO" => MediaItemKind.Audio, _ => MediaItemKind.Image };
+    // Un documento (el original de una presentación, Kind = 'DOCUMENT') NO es de la biblioteca: es una fila oculta (Source = PRESENTATION) y nunca se muestra.
+    private static MediaItemKind KindOf(string s) => s switch { "VIDEO" => MediaItemKind.Video, "AUDIO" => MediaItemKind.Audio, "DOCUMENT" => MediaItemKind.Document, _ => MediaItemKind.Image };
     private static MediaStatus StatusOf(string s) => s switch { "OK" => MediaStatus.Ok, "UNSUPPORTED" => MediaStatus.Unsupported, "MISSING" => MediaStatus.Missing, _ => MediaStatus.Pending };
 
     public static string Stamp(DateTimeOffset t) => t.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
@@ -327,6 +327,6 @@ public sealed class MediaRepository(
         return new MediaItem(r.GetInt64(0), KindOf(r.GetString(1)), r.GetString(2), L(3), r.GetString(4), r.GetString(5), r.GetInt64(6), r.GetString(7),
             L(8), L(9) is { } w ? (int)w : null, L(10) is { } h ? (int)h : null, S(11), S(12), S(13), r.GetInt64(14) != 0, StatusOf(r.GetString(15)), S(16), r.GetInt64(17) != 0,
             (int)r.GetInt64(18), ParseTime(r.GetString(19)), ParseTime(r.GetString(20)),
-            r.GetString(21) == "PRESENTATION" ? MediaSource.Presentation : MediaSource.Import, r.GetString(1) == "DOCUMENT");
+            r.GetString(21) == "PRESENTATION" ? MediaSource.Presentation : MediaSource.Import);
     }
 }

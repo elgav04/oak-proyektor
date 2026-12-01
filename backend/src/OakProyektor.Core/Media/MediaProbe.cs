@@ -65,6 +65,8 @@ public static class MediaProbe
         {
             case MediaItemKind.Image:
                 return p.Width is > 0 && p.Height is > 0 ? new MediaVerdict(null, null) : new MediaVerdict(MediaErrorCodes.UnsupportedContainer, null);
+            case MediaItemKind.Document:
+                return new MediaVerdict(MediaErrorCodes.UnsupportedContainer, null);        // un documento no se sondea ni se reproduce: nunca entra por la biblioteca de medios
             case MediaItemKind.Audio:
                 if (p.AudioCodec is null || !SupportedAudio.Contains(p.AudioCodec)) return new MediaVerdict(MediaErrorCodes.AudioCodecUnsupported, null);
                 return new MediaVerdict(null, null);

@@ -486,7 +486,7 @@ public sealed class PresentationImportServiceTests : IAsyncLifetime
         Assert.Equal(File.ReadAllBytes(_storage.FilePathFor(summary.SourceSha256!, ".pptx")), inputSeenByTheWorker);                // trabajó sobre una copia del original conservado, byte a byte
         var after = (await _repo.GetAsync(summary.Id, default))!.Summary;
         Assert.Equal((summary.Revision + 1, 4, 1280, summary.SourceSha256), (after.Revision, after.SlideCount, after.LongSidePx, after.SourceSha256));
-        Assert.Equal(1, (await _media.AllAsync(default)).Count(m => m.IsDocument));              // sigue habiendo UN original
+        Assert.Equal(1, (await _media.AllAsync(default)).Count(m => m.Kind == MediaItemKind.Document));              // sigue habiendo UN original
         Assert.True(File.Exists(_storage.FilePathFor(summary.SourceSha256!, ".pptx")));
     }
 

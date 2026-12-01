@@ -32,7 +32,7 @@
  * v15: alertas rápidas (capa 3): `OutputState.overlays` pasa de `{ items }` a `{ alert }` (`schemaVersion` 3); comandos `alert.show` y `alert.hide` (carril de PRIORIDAD: solo tocan memoria),
  * `alert.setSettings`, `alert.save` y `alert.delete`; queries `alert.getSettings` y `alert.list`; evento `alert.changed` (solo ids). Freeze ya NO congela la alerta.
  */
-export const PROTOCOL_VERSION = 19;
+export const PROTOCOL_VERSION = 20;
 
 export type MessageKind = "command" | "event" | "query" | "reply";
 
@@ -1069,7 +1069,8 @@ export interface AlertSettingsPayload {
 }
 
 /** Tipo de un elemento de la biblioteca de medios (v17). */
-export type MediaItemKind = "video" | "audio" | "image";
+/** v20: `document` = el original conservado de una presentación (fila oculta: nunca llega en `media.list`; existe para que el enum sea el mismo en ambos lados). */
+export type MediaItemKind = "video" | "audio" | "image" | "document";
 /** `pending`: copiado y sin verificar; `ok`: se reproduce en este equipo; `unsupported`: no se puede proyectar (`statusCode` dice por qué); `missing`: el archivo desapareció. */
 export type MediaStatus = "pending" | "ok" | "unsupported" | "missing";
 

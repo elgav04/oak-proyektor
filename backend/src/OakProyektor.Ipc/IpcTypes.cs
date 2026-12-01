@@ -149,12 +149,15 @@ public static class IpcCatalog
     /// v18: reproducción y audio (docs/DISENO_MEDIOS.md, prompt 2): `OutputState.foreground` (video en primer plano; `schemaVersion` 4); comandos `media.play`, `media.pause`, `media.resume`, `media.seek`,
     /// `media.setVolume`, `media.stop`, `media.stopAll` («Silencio»: solo calla) y `media.reportProgress` (lo manda la SALIDA); eventos `media.progress` (avance cosmético, fuera del snapshot) y
     /// `media.playbackFailed`; audio: query `audio.getState`, comandos `audio.setDevice`, `audio.setMasterVolume`, `audio.setSettings` y `audio.test` («Probar sonido»), evento `audio.stateChanged`.
+    /// v20: presentaciones (docs/DISENO_PRESENTACIONES.md): `MediaItemKind` gana `document` (el original conservado, fila oculta; ya sin el parche `IsDocument`); `Slide.image`, `SlideOrigin.itemType`
+    /// `presentation` y `OutputState.schemaVersion` 5; queries `presentation.list/get/getCapabilities`; comandos `presentation.import/rerender/cancelImport/rename/delete/show/goto` y `output.reportContentFailure`;
+    /// eventos `presentation.importProgress/importFinished/changed` y `output.contentFailed`. La versión vive en UN solo sitio por lado (aquí y `PROTOCOL_VERSION`).
     /// v16: `AlertSettingsPayload` y `AlertDisplaySettings` llevan `tickerEnabled` (interruptor de seguridad del desplazamiento; apagado, `alert.show` en modo `ticker` se rechaza).
     /// v15: alertas rápidas (capa 3): <c>OutputState.overlays</c> pasa de <c>{ items }</c> a <c>{ alert }</c> (una <c>AlertOverlay</c> o nulo; <c>schemaVersion</c> 3); comandos <c>alert.show</c> y
     /// <c>alert.hide</c> (carril de PRIORIDAD: solo tocan memoria), <c>alert.setSettings</c>, <c>alert.save</c> y <c>alert.delete</c>; queries <c>alert.getSettings</c> y <c>alert.list</c>;
     /// evento <c>alert.changed</c> (resultado de guardar o borrar; solo ids). Freeze ya NO congela la alerta.
     /// </summary>
-    public const int ProtocolVersion = 19;
+    public const int ProtocolVersion = 20;
 
     public static IReadOnlyList<MessageDescriptor> Messages { get; } =
     [

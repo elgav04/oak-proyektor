@@ -85,9 +85,9 @@ public sealed class HiddenMediaRowsTests : IAsyncLifetime
         Assert.Empty((await _media.ListAsync(new MediaQuery(Kind: MediaItemKind.Image), default)).Items);
 
         var s = (await _media.GetAsync(slide, default))!;
-        Assert.Equal((MediaSource.Presentation, false), (s.Source, s.IsDocument));
+        Assert.Equal((MediaSource.Presentation, MediaItemKind.Image), (s.Source, s.Kind));
         var o = (await _media.GetAsync(original, default))!;
-        Assert.Equal((MediaSource.Presentation, true), (o.Source, o.IsDocument));
+        Assert.Equal((MediaSource.Presentation, MediaItemKind.Document), (o.Source, o.Kind));       // v20: el original es un Document de verdad, no una imagen con una marca
         Assert.Equal((MediaSource.Import, false), ((await _media.GetAsync(visible, default))!.Source, false));
     }
 
@@ -134,7 +134,7 @@ public sealed class HiddenMediaRowsTests : IAsyncLifetime
         var all = await _media.AllAsync(default);
         Assert.Equal([visible, slide, original], all.Select(i => i.Id));
         Assert.Equal([MediaSource.Import, MediaSource.Presentation, MediaSource.Presentation], all.Select(i => i.Source));
-        Assert.Equal([false, false, true], all.Select(i => i.IsDocument));
+        Assert.Equal([false, false, true], all.Select(i => i.Kind == MediaItemKind.Document));
 
         await _media.SetStatusAsync([slide, original], MediaStatus.Missing, MediaErrorCodes.MissingFile, default);   // lo que hace «Verificar biblioteca»
         Assert.All((await _media.AllAsync(default)).Where(i => i.Id != visible), i => Assert.Equal(MediaStatus.Missing, i.Status));
