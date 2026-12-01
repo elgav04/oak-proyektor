@@ -167,7 +167,9 @@ public sealed class RenderWorkerPdfTests : IDisposable
 
         var run = Convert(pdf);
 
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(15), $"15 páginas con fotos deben importarse en pocos segundos (S2: ≈ 3 s); tardó {sw.Elapsed.TotalSeconds:0.0} s");
+        // Solo con esta prueba en marcha tarda ≈ 3–5 s (S2). Con toda la solución probándose en paralelo (muchos procesos hijo a la vez, el conversor con prioridad baja) llegó a 15 s: el tope es de «no se cuelga», no de rendimiento
+        // (el rendimiento real lo guardan los tiempos límite medidos del supervisor, con sus propias pruebas).
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(45), $"15 páginas con fotos deben importarse sin colgarse (solo ≈ 3–5 s); tardó {sw.Elapsed.TotalSeconds:0.0} s");
         Assert.Equal(15, run.Slides.Count);
         Assert.All(run.Slides, s => Assert.Equal((1920, 1440), (s.Width!.Value, s.Height!.Value)));
         // Lo que el conversor cuenta son códigos y números (y los nombres de SUS archivos de salida), nunca la ruta ni el nombre del PDF.
