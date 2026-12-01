@@ -1,5 +1,6 @@
 import { ipc } from "@/ipc/instance";
 import { useControlStore } from "../store";
+import { getPresentationsController } from "../presentations/instance";
 import { createListController, type ListController, type ListStorage } from "./controller";
 import { createListEditor, type ListEditor } from "./editor";
 
@@ -26,7 +27,7 @@ function createLocalStorage(): ListStorage | null {
  * estado de la salida que confirma el backend (`useControlStore.output`), así que tras recargar el panel (Ctrl+Alt+Shift+R) se recupera solo.
  */
 export function getListController(): ListController {
-  controller ??= createListController({ api: ipc, getOutput: () => useControlStore.getState().output, storage: createLocalStorage() });
+  controller ??= createListController({ api: ipc, getOutput: () => useControlStore.getState().output, storage: createLocalStorage(), presentations: getPresentationsController() });
   return controller;
 }
 

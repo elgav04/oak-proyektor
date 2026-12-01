@@ -8,7 +8,9 @@ import { BlocksCanvas } from "./BlocksCanvas";
 import type { ListController } from "./controller";
 import type { ListEditor } from "./editor";
 import { ListEditorView } from "./ListEditor";
-import { mediaProblemText, mediaSummary, typeLabel } from "./mediaText";
+import { mediaProblemText, mediaSummary, presentationProblemText, typeLabel } from "./mediaText";
+import type { PresentationsController } from "../presentations/controller";
+import { PresentationStrip } from "../presentations/PresentationStrip";
 
 const BADGE_CLASS = { live: "bg-red-600 text-white", hidden: "bg-amber-500 text-black", ready: "bg-neutral-300 text-neutral-900" } as const;
 /** Lo máximo que se pinta de golpe de la tira del elemento (cada una es un lienzo escalado). */
@@ -24,6 +26,8 @@ function formatDate(date: string | null): string {
 function rowProblem(item: PlaylistItemDto): string | null {
   const media = mediaProblemText(item);
   if (media) return media;
+  const presentation = presentationProblemText(item);
+  if (presentation) return presentation;
   if (item.isMissing) return `Falta: ${item.title}`;
   if (item.itemType === "passage" && item.resolution === "bibleNotInstalled") return `Biblia no instalada: ${item.bibleAbbreviation ?? ""}${item.offeredBible ? ` (la predeterminada, ${item.offeredBible}, sí tiene el pasaje: cámbiala en el modo EDITAR)` : ""}`;
   if (item.itemType === "passage" && item.resolution === "passageNotFound") return `Pasaje no encontrado en ${item.bibleAbbreviation ?? ""}`;
@@ -34,7 +38,7 @@ function rowProblem(item: PlaylistItemDto): string | null {
  * Pestaña «Lista», modo EN VIVO: la lista del culto con el elemento ACTIVO (derivado del `origin` que confirma el backend) y el cursor, las teclas del mapa único
  * (`../shortcuts.ts`) y la miniatura del siguiente elemento. El modo en vivo NO dibuja ningún control de edición (nada que mueva la lista por error); Ctrl+E alterna.
  */
-export function ListTab({ controller, editor, connected, output = null }: { controller: ListController; editor: ListEditor; connected: boolean; output?: OutputStateChangedPayload | null }) {
+export function ListTab({ controller, editor, connected, output = null, presentations = null }: { controller: ListController; editor: ListEditor; connected: boolean; output?: OutputStateChangedPayload | null; presentations?: PresentationsController | null }) {
   const s = useStore(controller.store);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -149,7 +153,7 @@ export function ListTab({ controller, editor, connected, output = null }: { cont
 
       {missing.length > 0 && (
         <div role="alert" data-testid="missing-banner" className="rounded-md border-2 border-red-700 bg-red-50 p-3 text-sm text-red-950">
-          <p className="font-bold">{missing.length === 1 ? "Falta 1 elemento de esta lista" : `Faltan ${String(missing.length)} elementos de esta lista`} (la canción o el medio ya no está disponible):</p>
+          <p className="font-bold">{missing.length === 1 ? "Falta 1 elemento de esta lista" : `Faltan ${String(missing.length)} elementos de esta lista`} (la canción, el medio o la presentación ya no está disponible):</p>
           <ul className="list-disc pl-5">{missing.map((m) => <li key={m.id}>{m.title}</li>)}</ul>
           <p className="mt-1">«Siguiente» los salta; siguen en la lista hasta que los quites en el modo EDITAR.</p>
         </div>
@@ -188,6 +192,7 @@ export function ListTab({ controller, editor, connected, output = null }: { cont
                     {problem && <span className="pl-9 text-sm font-semibold text-red-700">{problem}</span>}
                     {item.itemType === "note" && item.note && <span className="pl-9 text-sm text-neutral-700">{item.note}</span>}
                     {item.itemType === "media" && !problem && <span className="pl-9 text-sm text-neutral-700" data-testid="media-summary">{mediaSummary(item)}</span>}
+                    {item.itemType === "presentation" && !item.isMissing && <span className="pl-9 text-sm text-neutral-700" data-testid="presentation-summary">{item.slideCount ?? 0} diapositiva{item.slideCount === 1 ? "" : "s"}{isActive && activePosition !== undefined ? ` · EN PANTALLA la ${String(activePosition + 1)}` : ""}</span>}
                   </li>
                 );
               })}
@@ -212,7 +217,11 @@ export function ListTab({ controller, editor, connected, output = null }: { cont
             </section>
           )}
 
-          {focusItem && focusItem.itemType !== "note" && focusItem.itemType !== "media" && (
+          {focusItem?.itemType === "presentation" && presentations && (
+            <PresentationStrip controller={presentations} item={focusItem} livePosition={focusItem.id === active?.itemId ? (activePosition ?? null) : null} onProject={(position) => { controller.projectSlide(focusItem.id, position); }} />
+          )}
+
+          {focusItem && focusItem.itemType !== "note" && focusItem.itemType !== "media" && focusItem.itemType !== "presentation" && (
             <section aria-label="Diapositivas del elemento" className="flex flex-col gap-2" data-testid="strip">
               <h2 className="text-sm font-semibold">{focusItem.title}{focusContent ? ` · ${String(focusContent.slides.length)} ${focusItem.itemType === "song" ? "diapositiva(s)" : "página(s)"}` : ""}</h2>
               {focusState?.status === "error" && <p role="alert" className="text-sm text-red-700">{focusState.message}</p>}
@@ -246,9 +255,9 @@ export function ListTab({ controller, editor, connected, output = null }: { cont
                 <div className="flex items-start gap-3">
                   <div className="flex flex-col gap-1">
                     <span className="text-lg font-semibold" data-testid="next-title">{upcoming.title}</span>
-                    <span className="text-xs text-neutral-600">{typeLabel(upcoming)}{upcoming.itemType === "media" ? ` · ${mediaSummary(upcoming)}` : ""}</span>
+                    <span className="text-xs text-neutral-600">{typeLabel(upcoming)}{upcoming.itemType === "media" ? ` · ${mediaSummary(upcoming)}` : upcoming.itemType === "presentation" ? ` · ${String(upcoming.slideCount ?? 0)} diapositiva(s)` : ""}</span>
                   </div>
-                  {upcoming.itemType === "media" ? null : upcomingContent ? (
+                  {upcoming.itemType === "media" || upcoming.itemType === "presentation" ? null : upcomingContent ? (
                     <BlocksCanvas theme={upcomingContent.theme} blocks={upcomingContent.slides[0] ?? []} width={220} />
                   ) : (
                     <span className="text-sm text-neutral-500">{upcomingState?.status === "error" ? upcomingState.message : "Preparando la vista previa…"}</span>

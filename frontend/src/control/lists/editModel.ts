@@ -90,6 +90,7 @@ export function itemAsNew(item: PlaylistItemDto): PlaylistNewItemDto | null {
   if (item.itemType === "song") return item.songId === null || item.isMissing ? null : { itemType: "song", songId: item.songId, bookNumber: null, chapter: null, verseStart: null, verseEnd: null, bibleAbbreviation: null, title: null, note: null, clearOnActivate: false };
   if (item.itemType === "passage") return { itemType: "passage", songId: null, bookNumber: item.bookNumber, chapter: item.chapter, verseStart: item.verseStart, verseEnd: item.verseEnd, bibleAbbreviation: item.bibleAbbreviation, title: item.title, note: null, clearOnActivate: false };
   if (item.itemType === "media") return item.mediaId === null || item.isMissing ? null : { itemType: "media", songId: null, bookNumber: null, chapter: null, verseStart: null, verseEnd: null, bibleAbbreviation: null, title: null, note: null, clearOnActivate: false, mediaId: item.mediaId, startMode: item.startMode, onEnd: item.onEnd, loop: item.loop };
+  if (item.itemType === "presentation") return item.presentationId === null || item.isMissing ? null : { itemType: "presentation", songId: null, bookNumber: null, chapter: null, verseStart: null, verseEnd: null, bibleAbbreviation: null, title: null, note: null, clearOnActivate: false, presentationId: item.presentationId };
   if (item.itemType === "note") return { itemType: "note", songId: null, bookNumber: null, chapter: null, verseStart: null, verseEnd: null, bibleAbbreviation: null, title: item.title, note: item.note, clearOnActivate: item.clearOnActivate };
   return null;
 }

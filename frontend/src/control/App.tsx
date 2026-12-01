@@ -16,10 +16,13 @@ import { ListTab } from "./lists/ListTab";
 import { getListController, getListEditor } from "./lists/instance";
 import { getMediaController } from "./media/instance";
 import { MediaTab } from "./media/MediaTab";
+import { getPresentationsController } from "./presentations/instance";
+import { PresentationsTab } from "./presentations/PresentationsTab";
+import { usePresentationClicker } from "./presentations/clicker";
 import { getSongController } from "./songs/instance";
 import { SongsTab } from "./songs/SongsTab";
 import { describeOutput, type OutputNotice } from "./outputNotice";
-import { connectControlStore, dismissBackgroundFailure, dismissFailure, dismissSettingsWarnings, reconnectControl, useControlStore } from "./store";
+import { connectControlStore, dismissBackgroundFailure, dismissContentFailure, dismissFailure, dismissSettingsWarnings, reconnectControl, useControlStore } from "./store";
 
 const MASTER_LABELS: Record<MasterMode, string> = {
   live: "Live",
@@ -79,17 +82,20 @@ export function App() {
   const output = useControlStore((s) => s.output);
   const failure = useControlStore((s) => s.failure);
   const backgroundFailure = useControlStore((s) => s.backgroundFailure);
+  const contentFailure = useControlStore((s) => s.contentFailure);
   const settingsWarnings = useControlStore((s) => s.settingsWarnings);
   const database = useControlStore((s) => s.database);
   // Elección del operador antes de abrir: ID del monitor, o null = automático. Es estado de la vista, no de negocio.
   const [selected, setSelected] = useState<string | null>(null);
   // Pestaña activa y si se ve la configuración de la Biblia: estado de la vista, no de negocio.
-  const [tab, setTab] = useState<"bible" | "songs" | "lists" | "media" | "output" | "diagnostics">("bible");
+  const [tab, setTab] = useState<"bible" | "songs" | "lists" | "presentations" | "media" | "output" | "diagnostics">("bible");
   const [bibleSettingsOpen, setBibleSettingsOpen] = useState(false);
   const bibleController = getBibleController();
   const songController = getSongController();
   const listController = getListController();
   const listEditor = getListEditor();
+  const presentationsController = getPresentationsController();
+  usePresentationClicker(presentationsController);
   // Cambios sin guardar en el editor de canciones: se ven en la pestaña aunque estés en otra (el controlador vive con la página y no los pierde).
   const songsDirty = useStore(songController.store, (s) => isDirty(s.editor));
 
@@ -171,6 +177,17 @@ export function App() {
             </ul>
           </div>
           <Button variant="outline" className="shrink-0" onClick={dismissSettingsWarnings}>Cerrar aviso</Button>
+        </div>
+      )}
+
+      {contentFailure && (
+        // v20, en TODAS las pestañas: una diapositiva que no se pudo mostrar. La salida conserva lo que había (nada roto ni negro); aquí se dice CUÁL falló.
+        <div role="alert" data-testid="content-failure" className="flex items-start justify-between gap-4 rounded-lg border-2 border-red-700 bg-red-600 p-4 text-white">
+          <p>
+            <span className="font-bold">Diapositiva que no se mostró: </span>
+            {contentFailure.message}
+          </p>
+          <Button variant="outline" className="shrink-0 text-black" onClick={dismissContentFailure}>Cerrar aviso</Button>
         </div>
       )}
 
@@ -287,7 +304,7 @@ export function App() {
       <PlayerBar controller={getPlaybackController()} connected={connected} output={output} />
 
       <nav aria-label="Secciones" className="flex gap-2 border-b">
-        {([["bible", "Biblia"], ["songs", "Canciones"], ["lists", "Lista"], ["media", "Biblioteca"], ["output", "Salida"], ["diagnostics", "Diagnóstico"]] as const).map(([key, label]) => (
+        {([["bible", "Biblia"], ["songs", "Canciones"], ["lists", "Lista"], ["presentations", "Presentaciones"], ["media", "Biblioteca"], ["output", "Salida"], ["diagnostics", "Diagnóstico"]] as const).map(([key, label]) => (
           <button
             key={key}
             type="button"
@@ -310,7 +327,9 @@ export function App() {
 
       {tab === "songs" && <SongsTab controller={songController} connected={connected} output={output} />}
 
-      {tab === "lists" && <ListTab controller={listController} editor={listEditor} connected={connected} output={output} />}
+      {tab === "lists" && <ListTab controller={listController} editor={listEditor} connected={connected} output={output} presentations={presentationsController} />}
+
+      {tab === "presentations" && <PresentationsTab controller={presentationsController} connected={connected} output={output} />}
 
       {tab === "media" && <MediaTab controller={getMediaController()} connected={connected} onPlay={(item, startNow) => { getPlaybackController().playItem(item, { startNow }); }} />}
 

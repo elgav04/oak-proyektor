@@ -10,7 +10,8 @@ import type { ListController } from "./controller";
 import type { EditForm, ListEditor } from "./editor";
 import { orderedItems } from "./editModel";
 import { LibraryPicker } from "../media/LibraryPicker";
-import { mediaProblemText, typeLabel } from "./mediaText";
+import { mediaProblemText, presentationProblemText, typeLabel } from "./mediaText";
+import { getPresentationsController } from "../presentations/instance";
 
 const MESSAGE_CLASS = { info: "border-green-700 bg-green-50 text-green-950", error: "border-amber-600 bg-amber-100 text-amber-950", conflict: "border-red-700 bg-red-50 text-red-950" } as const;
 
@@ -34,6 +35,8 @@ interface RowProps {
 function problemOf(item: PlaylistItemDto): string | null {
   const media = mediaProblemText(item);
   if (media) return media;
+  const presentation = presentationProblemText(item);
+  if (presentation) return presentation;
   if (item.isMissing) return "La canción ya no existe (se borró).";
   if (item.itemType === "passage" && item.resolution === "bibleNotInstalled") return `La Biblia ${item.bibleAbbreviation ?? ""} no está instalada.`;
   if (item.itemType === "passage" && item.resolution === "passageNotFound") return `La Biblia ${item.bibleAbbreviation ?? ""} no tiene este pasaje.`;
@@ -115,6 +118,30 @@ function Row({ item, index, total, selected, disabled, bibles, editor }: RowProp
         </div>
       )}
     </li>
+  );
+}
+
+/** Añadir una presentación de la biblioteca de presentaciones (las que no tienen ninguna diapositiva con imagen no se ofrecen). */
+function PresentationAdder({ editor, disabled }: { editor: ListEditor; disabled: boolean }) {
+  const controller = getPresentationsController();
+  const items = useStore(controller.store, (s) => s.items);
+  const loaded = useStore(controller.store, (s) => s.loaded);
+  const [id, setId] = useState<number | null>(null);
+  useEffect(() => { controller.refresh(); }, [controller]);
+  const usable = items.filter((i) => i.slideCount - i.missingSlides > 0);
+  return (
+    <section className="flex flex-col gap-2 rounded-md border p-3" data-testid="presentation-add">
+      <h2 className="text-sm font-semibold">Añadir una presentación</h2>
+      <select className="h-10 max-w-80 rounded-md border-2 p-2" aria-label="Presentación" value={id ?? ""} disabled={disabled || !loaded} onChange={(ev) => { setId(ev.target.value === "" ? null : Number(ev.target.value)); }}>
+        <option value="">{loaded ? (usable.length === 0 ? "(no hay presentaciones que usar)" : "Elige una presentación…") : "Cargando…"}</option>
+        {usable.map((i) => <option key={i.id} value={i.id}>{i.title} · {i.slideCount} diapositivas</option>)}
+      </select>
+      <div className="flex gap-2">
+        <Button type="button" size="sm" variant="outline" disabled={disabled || id === null} onClick={() => { if (id !== null) editor.addPresentation(id, "end"); }}>+ al final</Button>
+        <Button type="button" size="sm" variant="outline" disabled={disabled || id === null} onClick={() => { if (id !== null) editor.addPresentation(id, "after"); }}>+ después</Button>
+      </div>
+      <p className="text-xs text-neutral-500">Las presentaciones se importan en la pestaña Presentaciones. Al activarla en vivo se proyecta su primera diapositiva.</p>
+    </section>
   );
 }
 
@@ -343,6 +370,7 @@ export function ListEditorView({ controller, editor, connected, searchRef }: { c
             <p className="text-xs text-neutral-500">Una nota no se proyecta; en EN VIVO se salta. Solo si marcas «limpiar» quita el texto de la pantalla al activarla.</p>
           </section>
           <MediaAdder editor={editor} disabled={off} />
+          <PresentationAdder editor={editor} disabled={off} />
         </aside>
       </div>
     </div>

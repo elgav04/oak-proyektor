@@ -108,6 +108,8 @@ export interface ListEditor {
   setPassageBible(itemId: number, bible: string): void;
   /** v19: añade un video o un audio de la biblioteca (nulo en una opción = el valor por defecto del tipo: un video arranca solo, un audio queda listo; al terminar, volver). */
   addMedia(mediaId: number, options: MediaOptions, where: "end" | "after"): void;
+  /** v20: añade una presentación de la biblioteca de presentaciones. */
+  addPresentation(presentationId: number, where: "end" | "after"): void;
   /** v19: cambia cómo arranca, qué hace al terminar o si se repite un elemento de medio (una opción que no cambia no manda nada). */
   setMediaOptions(itemId: number, options: Partial<MediaOptions>): void;
   // búsqueda de canciones
@@ -537,6 +539,11 @@ export function createListEditor(deps: ListEditorDeps): ListEditor {
       void addItem({
         itemType: "media", songId: null, bookNumber: null, chapter: null, verseStart: null, verseEnd: null, bibleAbbreviation: null, title: null, note: null, clearOnActivate: false,
         mediaId, startMode: options.startMode, onEnd: options.onEnd, loop: options.loop,
+      }, positionFor(where));
+    },
+    addPresentation(presentationId, where) {
+      void addItem({
+        itemType: "presentation", songId: null, bookNumber: null, chapter: null, verseStart: null, verseEnd: null, bibleAbbreviation: null, title: null, note: null, clearOnActivate: false, presentationId,
       }, positionFor(where));
     },
     setMediaOptions(itemId, options) {

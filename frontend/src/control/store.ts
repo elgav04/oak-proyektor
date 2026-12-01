@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { ipc } from "@/ipc/instance";
-import type { DatabaseStatusPayload, DisplayInfo, DisplayListPayload, OutputBackgroundFailedPayload, OutputStateChangedPayload } from "@/ipc/protocol";
+import type { DatabaseStatusPayload, DisplayInfo, DisplayListPayload, OutputBackgroundFailedPayload, OutputContentFailedPayload, OutputStateChangedPayload } from "@/ipc/protocol";
 import { createRetrier, type RetryOptions } from "@/ipc/retry";
 import { isNewer } from "@/ipc/sequence";
 import { createTicker } from "@/ipc/ticker";
@@ -30,6 +30,8 @@ interface ControlState {
   failure: CommandFailure | null;
   /** El fondo actual no se pudo reproducir (la salida cayó al color de reserva). Se limpia al cambiar de archivo de fondo o al cerrarlo el operador. */
   backgroundFailure: OutputBackgroundFailedPayload | null;
+  /** v20: la imagen de una diapositiva no se pudo mostrar (la salida conservó lo anterior); el texto dice cuál (su posición). Se limpia al cambiar de diapositiva o al cerrarlo el operador. */
+  contentFailure: OutputContentFailedPayload | null;
   /** Avisos de la carga de settings.json (bloques inválidos vueltos a su valor por defecto, archivo dañado). El operador los cierra; no vuelven hasta reiniciar. */
   settingsWarnings: string[];
 }
@@ -43,6 +45,7 @@ export const useControlStore = create<ControlState>(() => ({
   database: null,
   failure: null,
   backgroundFailure: null,
+  contentFailure: null,
   settingsWarnings: [],
 }));
 
@@ -69,7 +72,9 @@ function applyOutput(payload: OutputStateChangedPayload): void {
   // También deja de valer si se pidió un reintento del mismo medio (sube `retry`): la salida lo vuelve a intentar y, si falla otra vez, manda un aviso nuevo.
   const retried = payload.state.background.retry > (state.output?.state.background.retry ?? 0);
   const stale = state.backgroundFailure !== null && (payload.state.background.fileName !== state.backgroundFailure.fileName || retried);
-  useControlStore.setState(stale ? { output: payload, backgroundFailure: null } : { output: payload });
+  // El aviso de una diapositiva deja de valer cuando la pantalla pasa a OTRO slide (otra diapositiva, texto, o se quitó).
+  const contentStale = state.contentFailure !== null && payload.state.content.slide?.id !== state.output?.state.content.slide?.id;
+  useControlStore.setState({ output: payload, ...(stale ? { backgroundFailure: null } : {}), ...(contentStale ? { contentFailure: null } : {}) });
 }
 
 function applyDatabase(payload: DatabaseStatusPayload): void {
@@ -84,6 +89,10 @@ export function dismissFailure(): void {
 export function dismissSettingsWarnings(): void {
   settingsWarningsDismissed = true;
   useControlStore.setState({ settingsWarnings: [] });
+}
+
+export function dismissContentFailure(): void {
+  useControlStore.setState({ contentFailure: null });
 }
 
 export function dismissBackgroundFailure(): void {
@@ -150,6 +159,9 @@ export function connectControlStore(options?: { retry?: RetryOptions; requestTim
     }),
     ipc.subscribe("output.backgroundFailed", (failure) => {
       useControlStore.setState({ backgroundFailure: failure });
+    }),
+    ipc.subscribe("output.contentFailed", (failure) => {
+      useControlStore.setState({ contentFailure: failure });
     }),
     ipc.subscribe("command.failed", ({ commandId, commandType, error }) => {
       useControlStore.setState({ failure: { commandId, commandType, code: error.code, message: error.message } });

@@ -24,6 +24,8 @@ import { buildPassage, projectionTheme } from "../bible/slide";
 import { sendSongBackground } from "../songBackground";
 import { SONG_DEFAULT_SETTINGS } from "../songs/defaults";
 import { deriveSlides, paginateChunk, uniqueChunks, warmChunks } from "../songs/slides";
+import { nextAvailable } from "../presentations/model";
+import type { PresentationsController } from "../presentations/controller";
 import { activeFromOutput, localDate, pickDefaultList, stepItem, whyNotProjectable, type ActiveItem, type TrackOrigin } from "./active";
 
 /**
@@ -64,6 +66,8 @@ export interface ListControllerDeps {
   /** Una proyección enviada y aún sin confirmar vale como «dónde estamos» durante este tiempo (ráfagas de teclas). */
   inflightMs?: number;
   today?: () => string;
+  /** v20: el controlador de las presentaciones (un elemento PRESENTATION de la lista se proyecta con él: sesión, `goto` solo con memoria, ráfagas y carreras ya resueltas allí). */
+  presentations?: PresentationsController;
 }
 
 export interface ItemContent {
@@ -156,6 +160,7 @@ export interface ListController {
 export function createListController(deps: ListControllerDeps): ListController {
   const { api } = deps;
   const clock = deps.clock ?? realClock;
+  const presentations = deps.presentations ?? null;
   const now = deps.now ?? (() => (typeof performance !== "undefined" ? performance.now() : Date.now()));
   const yieldNow = deps.yieldNow ?? (() => new Promise<void>((resolve) => { setTimeout(resolve, 0); }));
   const store = createStore<ListViewState>(() => ({ ...initialState }));
@@ -300,9 +305,9 @@ export function createListController(deps: ListControllerDeps): ListController {
         const fromIndex = a ? list.items.findIndex((i) => i.id === a.itemId) : get().cursor - 1;
         const targets: PlaylistItemDto[] = [];
         const here = list.items[get().cursor];
-        if (here?.projectable && here.itemType !== "media") targets.push(here);   // un medio no tiene diapositivas que preparar
+        if (here?.projectable && here.itemType !== "media" && here.itemType !== "presentation") targets.push(here);   // un medio no tiene diapositivas que preparar
         const next = list.items[stepItem(list.items, a ? fromIndex : get().cursor, 1).index ?? -1];
-        if (next && next.itemType !== "media" && !targets.includes(next)) targets.push(next);
+        if (next && next.itemType !== "media" && next.itemType !== "presentation" && !targets.includes(next)) targets.push(next);
         for (const item of targets) {
           if (token !== prefetchToken || gone()) return;
           await ensureContent(item);   // de uno en uno: nunca se acumulan mediciones
@@ -376,6 +381,7 @@ export function createListController(deps: ListControllerDeps): ListController {
     if (why) { set({ cursor: index, notice: why }); return; }
     intentItemId = item.id;   // lo último que ELIGIÓ el operador (sincrónico: aún sin confirmar ni cargar): un «seguir» que llegue ahora no lo pisa
     if (item.itemType === "media") { activateMedia(index, item); return; }
+    if (item.itemType === "presentation") { activatePresentation(index, item, position, token); return; }
     const cached = cachedReady(item);
     if (cached) { showSlide(index, item, cached, Math.min(position, cached.slides.length - 1), immediate); return; }
     set({ cursor: index });
@@ -427,6 +433,46 @@ export function createListController(deps: ListControllerDeps): ListController {
     schedulePrefetch();
   };
 
+  // ───────── presentaciones (v20): un elemento PRESENTATION de la lista ─────────
+
+  // Proyecta la diapositiva `slide` de la presentación del elemento (origen = ids de la lista y del elemento, posición = la diapositiva).
+  const showPresentationSlide = (index: number, item: PlaylistItemDto, slide: number, immediate: boolean): void => {
+    const list = get().list;
+    if (!list || !presentations || item.presentationId === null) return;
+    stopListForeground();
+    set({ requested: { itemId: item.id, position: slide, inflight: true, at: now() }, cursor: index, atEnd: false, notice: carryNotice });
+    carryNotice = null;
+    presentations.showSlide(item.presentationId, slide, { playlistId: list.id, itemId: item.id, itemType: "presentation", position: slide }, immediate);
+    schedulePrefetch();
+  };
+
+  // Activa un elemento de presentación: la diapositiva pedida (la primera con imagen si esa falta). Si mientras se lee el detalle se pidió otra cosa, GANA LA ÚLTIMA.
+  const activatePresentation = (index: number, item: PlaylistItemDto, position: number, token: number): void => {
+    if (!presentations || item.presentationId === null) return;
+    sender.cancel();   // un texto que estaba por enviarse no debe llegar DESPUÉS
+    set({ cursor: index });
+    void presentations.ensureDetail(item.presentationId).then((detail) => {
+      if (token !== projToken || gone()) return;
+      if (!detail) { set({ notice: `No se pudo abrir «${item.title}»: la presentación ya no existe.` }); return; }
+      const slide = detail.slides[position]?.missing === false ? position : nextAvailable(detail.slides, position, 1) ?? nextAvailable(detail.slides, position, -1);
+      if (slide === null) { set({ notice: `A «${item.title}» no le queda ninguna diapositiva con imagen.` }); return; }
+      showPresentationSlide(index, item, slide, true);
+    });
+  };
+
+  // «Siguiente»/«anterior» dentro de una presentación (salta las diapositivas sin imagen); al final, el ajuste de la lista (quedarse, seguir con el siguiente o quitar).
+  const stepPresentation = (list: PlaylistPayload, index: number, item: PlaylistItemDto, from: number, direction: 1 | -1): void => {
+    if (!presentations || item.presentationId === null) return;
+    const token = ++projToken;
+    void presentations.ensureDetail(item.presentationId).then((detail) => {
+      if (token !== projToken || gone() || !detail) return;
+      const target = nextAvailable(detail.slides, from, direction);
+      if (target !== null) { showPresentationSlide(index, item, target, false); return; }
+      if (direction < 0) { set({ atEnd: false }); return; }
+      atItemEnd(list, index);
+    });
+  };
+
   const errorOf = (itemId: number): string => {
     const c = get().contents[itemId];
     return c?.status === "error" ? c.message : "error desconocido";
@@ -437,6 +483,7 @@ export function createListController(deps: ListControllerDeps): ListController {
     projToken++;
     intentItemId = -1;   // el operador quitó el texto: un «seguir» en vuelo no debe volver a proyectar nada
     stopListForeground();
+    presentations?.noteCleared();   // lo que estuviera por enviarse de una ráfaga de diapositivas tampoco debe volver a proyectarse
     const r = get().requested;
     const content = r ? (get().contents[r.itemId]) : undefined;
     const transitionMs = content?.status === "ready" ? content.content.transitionMs : songSettings.transitionMs;
@@ -473,6 +520,7 @@ export function createListController(deps: ListControllerDeps): ListController {
     const index = indexOfItem(a.itemId);
     const item = list.items[index];
     if (!item) return;
+    if (item.itemType === "presentation") { stepPresentation(list, index, item, a.position, direction); return; }
     if (item.itemType === "media") {
       // Un medio no tiene diapositivas: «siguiente» ya es el final del elemento (con el mismo ajuste de la lista) y «anterior» no hace nada. Nunca para ni salta un video por una pulsación de más.
       if (direction > 0) atItemEnd(list, index);
@@ -666,7 +714,16 @@ export function createListController(deps: ListControllerDeps): ListController {
     async init() {
       if (get().loaded || gone()) return;
       if (unsubscribers.length === 0) {
+        // El control remoto (clicker) llegó al final de una presentación que viene de ESTA lista: manda el ajuste de la lista (quedarse en «FIN», seguir con el siguiente elemento o quitar).
+        presentations?.setEndHandler((live) => {
+          const list = get().list;
+          const origin = live.origin;
+          if (!list || !origin || origin.playlistId !== list.id) return;
+          const index = indexOfItem(origin.itemId);
+          if (index >= 0) atItemEnd(list, index);
+        });
         unsubscribers.push(
+          () => { presentations?.setEndHandler(null); },
           api.subscribe("playlist.changed", onPlaylistChanged),
           api.subscribe("song.changed", onSongChanged),
           api.subscribe("output.stateChanged", onOutput),

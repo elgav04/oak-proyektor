@@ -67,7 +67,7 @@ export function badgeText(status: LiveStatus): string {
   return status.kind === "live" ? "EN VIVO" : status.kind === "hidden" ? `OCULTO · ${status.why}` : "LISTO";
 }
 
-type Steppable = Pick<PlaylistItemDto, "id" | "itemType" | "title" | "isMissing" | "projectable"> & { mediaProblem?: string | null };
+type Steppable = Pick<PlaylistItemDto, "id" | "itemType" | "title" | "isMissing" | "projectable"> & { mediaProblem?: string | null; presentationProblem?: string | null };
 
 /** Por qué un elemento NO se proyecta, o null si se proyecta. Es lo que se avisa al saltarlo. */
 export function whyNotProjectable(item: Steppable): string | null {
@@ -77,6 +77,7 @@ export function whyNotProjectable(item: Steppable): string | null {
     if (item.mediaProblem === "unsupported") return `Este equipo no puede reproducir «${item.title}»`;
     return `Falta el medio «${item.title}» (se borró de la biblioteca)`;
   }
+  if (item.itemType === "presentation") return item.isMissing ? `Falta la presentación «${item.title}» (se borró)` : `A la presentación «${item.title}» no le queda ninguna diapositiva con imagen (usa «Volver a convertir» en la pestaña Presentaciones)`;
   if (item.isMissing) return `Falta la canción «${item.title}»`;
   if (item.itemType === "passage") return `No se puede proyectar el pasaje «${item.title}» (Biblia no instalada o sin ese pasaje)`;
   return null;   // una nota no se proyecta: se pasa de largo sin avisar
