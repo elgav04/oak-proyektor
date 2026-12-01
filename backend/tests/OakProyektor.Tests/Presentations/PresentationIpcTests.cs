@@ -203,6 +203,44 @@ public sealed class PresentationIpcTests : IDisposable
         Assert.Equal(PresentationErrorCodes.NotFound, (await Fails(() => Run(Show(), Cmd(IpcTypes.PresentationShow, new PresentationShowPayload(77, 0, null, null))))).Code);
     }
 
+    // ───────────── tamaño de las imágenes ─────────────
+
+    private (PresentationImportHandler Import, PresentationRerenderHandler Rerender, FakeRenderWorker Worker) Importers()
+    {
+        var worker = new FakeRenderWorker();
+        var service = new PresentationImportService(_repo, new OakProyektor.Tests.Media.NoMedia(), _storage, _disk, new DriveFreeSpaceProvider(), new FileSourceOpener(), worker, new FakeDetector(), new RecordingSink(), null, NullLogger<PresentationImportService>.Instance);
+        return (new PresentationImportHandler(service), new PresentationRerenderHandler(service), worker);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(959)]
+    [InlineData(3841)]
+    [InlineData(int.MaxValue)]
+    public async Task An_out_of_range_image_size_is_rejected_over_ipc_before_anything_is_launched(int longSide)
+    {
+        var (import, rerender, worker) = Importers();
+        var a = await Fails(() => Run(import, Cmd(IpcTypes.PresentationImport, new PresentationImportPayload("C:\\x\\culto.pptx", null, longSide, null, null, false))));
+        var b = await Fails(() => Run(rerender, Cmd(IpcTypes.PresentationRerender, new PresentationRerenderPayload(1, 1, longSide))));
+        Assert.Equal((PresentationErrorCodes.InvalidRequest, PresentationErrorCodes.InvalidRequest), (a.Code, b.Code));
+        Assert.DoesNotContain("culto", a.Message);
+        await Task.Delay(100);
+        Assert.Equal(0, worker.Runs);
+    }
+
+    [Theory]
+    [InlineData(960)]
+    [InlineData(1920)]
+    [InlineData(3840)]
+    public async Task The_limits_of_the_image_size_and_the_default_are_accepted(int longSide)
+    {
+        var (import, _, _) = Importers();
+        // La validación pasa: el servicio arranca (la ruta no existe, así que la importación termina con su propio error en segundo plano, que no es asunto de este mensaje).
+        await Run(import, Cmd(IpcTypes.PresentationImport, new PresentationImportPayload(Path.Combine(_dir, "no-existe.pdf"), null, longSide, null, null, false)));
+        await Task.Delay(300);
+    }
+
     // ───────────── la carrera con Esc (carriles reales) ─────────────
 
     private static string Json(string type, string id, object payload) =>

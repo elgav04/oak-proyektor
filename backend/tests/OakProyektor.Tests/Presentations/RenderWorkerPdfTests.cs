@@ -16,7 +16,7 @@ public sealed class RenderWorkerPdfTests : IDisposable
     private WorkerHost.Run Convert(string pdf, int longSide = 1920, int max = 100, long jpegOver = 3L << 20, int? parent = null) =>
         WorkerHost.Execute("--pdf", pdf, Path.Combine(_dir, "out-" + Guid.NewGuid().ToString("N")[..6]), longSide, max, jpegOver, parent);
 
-    [Fact]
+    [DebugOnlyFact]
     public void A_page_that_fails_in_the_middle_becomes_a_gray_image_with_a_warning_and_the_rest_of_the_presentation_is_imported()
     {
         var run = WorkerHost.Execute("--pdf", Pdf("fail", TestPdf.Build(6, 960, 540)), Path.Combine(_dir, "out-fail"), failPages: "2");
@@ -35,7 +35,7 @@ public sealed class RenderWorkerPdfTests : IDisposable
         Assert.All(run.Slides.Where(s => s.Index != 2), s => Assert.Equal((1920, 1080), (s.Width!.Value, s.Height!.Value)));
     }
 
-    [Fact]
+    [DebugOnlyFact]
     public void Too_many_failing_pages_abort_the_conversion_instead_of_producing_a_gray_presentation()
     {
         var run = WorkerHost.Execute("--pdf", Pdf("fail4", TestPdf.Build(6, 960, 540)), Path.Combine(_dir, "out-fail4"), failPages: "0,1,2,3");   // 4 de 6: más de 3 y más de la mitad
@@ -43,6 +43,43 @@ public sealed class RenderWorkerPdfTests : IDisposable
         Assert.NotEqual(0, run.ExitCode);
         Assert.Equal(ConversionErrorCodes.Corrupt, run.Error!.Code);
         Assert.Null(run.Done);
+    }
+
+    /// <summary>
+    /// El gancho de pruebas NO puede activarse en el ejecutable de PRODUCCIÓN: se construye el conversor en Release (a una carpeta temporal) y se le pide fallar una página con la variable puesta; debe IGNORARLA
+    /// (las 6 páginas salen bien y sin aviso). Tarda lo que tarda compilar el conversor; se omite si no hay `dotnet` o el proyecto no se encuentra.
+    /// </summary>
+    [Fact]
+    public void The_failing_pages_hook_does_not_exist_in_a_release_build_of_the_worker()
+    {
+        var csproj = FindWorkerProject();
+        if (csproj is null || !CanRunDotnet()) return;                                            // sin SDK (instalación de pruebas sin código fuente): nada que comprobar
+        var outDir = Path.Combine(_dir, "release-build");
+        var build = Process.Start(new ProcessStartInfo("dotnet", $"build \"{csproj}\" -c Release -o \"{outDir}\" -p:FrontendCheck=false --nologo -v q") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true })!;
+        var output = build.StandardOutput.ReadToEndAsync();
+        Assert.True(build.WaitForExit(240_000), "No terminó de compilar el conversor en Release.");
+        Assert.True(build.ExitCode == 0, "Falló la compilación Release del conversor: " + output.GetAwaiter().GetResult());
+
+        var run = WorkerHost.Execute("--pdf", Pdf("release", TestPdf.Build(6, 960, 540)), Path.Combine(_dir, "out-release"), failPages: "2", exePath: Path.Combine(outDir, "OakProyektor.RenderWorker.exe"));
+        Assert.Equal(0, run.ExitCode);
+        Assert.Equal(6, run.Slides.Count);
+        Assert.DoesNotContain(run.Events, e => e.Event == "warning");                              // ninguna página fue sustituida: el gancho no existe
+    }
+
+    private static string? FindWorkerProject()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)
+        {
+            var candidate = Path.Combine(d.FullName, "src", "OakProyektor.RenderWorker", "OakProyektor.RenderWorker.csproj");
+            if (File.Exists(candidate)) return candidate;
+        }
+        return null;
+    }
+
+    private static bool CanRunDotnet()
+    {
+        try { using var p = Process.Start(new ProcessStartInfo("dotnet", "--version") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true })!; return p.WaitForExit(15_000) && p.ExitCode == 0; }
+        catch (System.ComponentModel.Win32Exception) { return false; }
     }
 
     [Fact]

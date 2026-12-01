@@ -26,9 +26,9 @@ internal static class WorkerHost
         return null;
     }
 
-    public static Run Execute(string route, string input, string outDir, int longSide = 1920, int maxSlides = 100, long jpegOver = 3L * 1024 * 1024, int? parentPid = null, int timeoutSeconds = 60, string? failPages = null)
+    public static Run Execute(string route, string input, string outDir, int longSide = 1920, int maxSlides = 100, long jpegOver = 3L * 1024 * 1024, int? parentPid = null, int timeoutSeconds = 60, string? failPages = null, string? exePath = null)
     {
-        var exe = ExePath() ?? throw new FileNotFoundException("El conversor no está construido (¿se compiló la solución?).");
+        var exe = exePath ?? ExePath() ?? throw new FileNotFoundException("El conversor no está construido (¿se compiló la solución?).");
         var psi = new ProcessStartInfo(exe) { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
         foreach (var a in new[] { route, input, outDir, "--long", longSide.ToString(), "--max-slides", maxSlides.ToString(), "--jpeg-over", jpegOver.ToString() }) psi.ArgumentList.Add(a);
         if (failPages is not null) psi.Environment["OAK_RENDERWORKER_TEST_FAIL_PAGES"] = failPages;
@@ -57,4 +57,13 @@ internal static class WorkerHost
     }
 
     public static string TempDir(string name) { var d = Path.Combine(Path.GetTempPath(), "oak-worker-tests", Guid.NewGuid().ToString("N"), name); Directory.CreateDirectory(d); return d; }
+}
+
+/// <summary>Una prueba que solo tiene sentido en una compilación Debug (usa algo que el ejecutable publicado no trae, como el gancho de páginas fallidas): en Release se omite.</summary>
+public sealed class DebugOnlyFactAttribute : FactAttribute
+{
+    public DebugOnlyFactAttribute()
+    {
+        if (AppContext.BaseDirectory.Contains(Path.DirectorySeparatorChar + "Release" + Path.DirectorySeparatorChar)) Skip = "Solo en compilaciones Debug (el gancho no existe en Release).";
+    }
 }

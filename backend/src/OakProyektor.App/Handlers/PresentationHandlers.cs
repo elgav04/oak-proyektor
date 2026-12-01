@@ -45,6 +45,13 @@ internal static class PresentationIpc
 
     public static IpcException Invalid(string message) => new(PresentationErrorCodes.InvalidRequest, message);
 
+    /// <summary>El lado largo de las imágenes (nulo = el configurado): un valor absurdo (0, negativo, gigantesco) llenaría el disco o la memoria del conversor; se rechaza ANTES de lanzar nada.</summary>
+    public static void ValidateLongSide(int? longSidePx)
+    {
+        if (longSidePx is { } v && (v < PresentationLimits.MinLongSidePx || v > PresentationLimits.MaxLongSidePx))
+            throw Invalid($"El tamaño de las imágenes debe estar entre {PresentationLimits.MinLongSidePx} y {PresentationLimits.MaxLongSidePx} píxeles de lado largo.");
+    }
+
     /// <summary>Lo común de <c>show</c> y <c>goto</c>: el origen (si viene) es de una presentación y coincide con la diapositiva pedida, y el fundido es válido.</summary>
     public static (SlideOrigin? Origin, int TransitionMs) ValidateTarget(long presentationId, int index, SlideOrigin? origin, int? transitionMs)
     {
@@ -120,6 +127,7 @@ internal sealed class PresentationImportHandler(PresentationImportService import
     public async Task<object?> HandleAsync(IpcEnvelope request, CancellationToken cancellationToken)
     {
         var p = request.GetPayload<PresentationImportPayload>();
+        PresentationIpc.ValidateLongSide(p.LongSidePx);
         await PresentationIpc.RunAsync(() => { importer.Start(request.Id, new PresentationImportRequest(p.Path, p.Title, p.LongSidePx, p.ReplaceId, p.ExpectedRevision, p.AsNew)); return Task.FromResult(0); }).ConfigureAwait(false);
         return null;
     }
@@ -132,6 +140,7 @@ internal sealed class PresentationRerenderHandler(PresentationImportService impo
     public async Task<object?> HandleAsync(IpcEnvelope request, CancellationToken cancellationToken)
     {
         var p = request.GetPayload<PresentationRerenderPayload>();
+        PresentationIpc.ValidateLongSide(p.LongSidePx);
         await PresentationIpc.RunAsync(() => { importer.StartRerender(request.Id, new PresentationRerenderRequest(p.Id, p.ExpectedRevision, p.LongSidePx)); return Task.FromResult(0); }).ConfigureAwait(false);
         return null;
     }

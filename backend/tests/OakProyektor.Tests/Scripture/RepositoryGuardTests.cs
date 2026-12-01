@@ -138,6 +138,50 @@ public class TextFileIntegrityTests
         Assert.True(damaged.Count == 0, "Caracteres de control en archivos de texto: " + string.Join(", ", damaged));
     }
 
+    /// <summary>
+    /// «Mojibake»: un archivo UTF-8 leído como ANSI (Windows-1252) y guardado otra vez como UTF-8 convierte cada acento en dos caracteres raros (la «é» queda como una «A» con tilde seguida de un símbolo). Pasó de verdad: PowerShell 5.1 con
+    /// Get-Content/Set-Content corrompió los acentos de varios archivos de pruebas (CLAUDE.md: no editar texto con PowerShell 5.1). El patrón se arma con códigos de carácter para que este archivo no lo contenga.
+    /// </summary>
+    internal static readonly System.Text.RegularExpressions.Regex MojibakePattern = new("[\u00C2\u00C3][\u0080-\u00BF]|\u00E2\u20AC", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    [Theory]
+    [InlineData("\u00C3\u00A9", true)]              // «é» corrupta
+    [InlineData("\u00C3\u00B1", true)]              // «ñ» corrupta
+    [InlineData("\u00C2\u00AB", true)]              // «« » corrupta
+    [InlineData("\u00E2\u20AC\u201D", true)]        // raya larga corrupta
+    [InlineData("cañón, ¿qué más? «sí» — ÁÉÍÓÚ", false)]   // español correcto: ninguno de estos casos es mojibake
+    public void The_mojibake_detector_flags_corrupted_accents_and_never_correct_spanish(string text, bool expected) =>
+        Assert.Equal(expected, MojibakePattern.IsMatch(text));
+
+    /// <summary>Archivos que hablan DE a propósito del mojibake (el detector de acentos dañados de la importación de canciones y su documentación): contienen ejemplos reales.</summary>
+    private static readonly string[] MojibakeSubjectFiles =
+    [
+        "backend/src/OakProyektor.Core/Songs/SongTextDecoder.cs", "backend/tests/OakProyektor.Tests/Songs/SongTextDecoderTests.cs", "frontend/src/control/songs/fileDecoder.ts",
+        "frontend/tests/song-file-decoder.test.mjs", "docs/DISENO_CANCIONES.md",
+    ];
+
+    [Fact]
+    public void No_versioned_text_file_contains_mojibake_from_a_wrong_encoding_round_trip()
+    {
+        var root = FindRepositoryRoot();
+        var extensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".md", ".cs", ".ts", ".tsx", ".mjs", ".ps1", ".json", ".sql", ".html", ".css", ".csproj", ".props", ".yml" };
+        var skipped = new[] { "node_modules", "bin", "obj", "dist", "data", ".git", "wwwroot", "TestResults" };
+        var damaged = new List<string>();
+        foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(root, file);
+            if (relative.Split(Path.DirectorySeparatorChar).Any(part => skipped.Contains(part))) continue;
+            if (!extensions.Contains(Path.GetExtension(file))) continue;
+            if (MojibakeSubjectFiles.Contains(relative.Replace('\\', '/'))) continue;
+            string text;
+            try { text = new System.Text.UTF8Encoding(false, throwOnInvalidBytes: true).GetString(File.ReadAllBytes(file)); }
+            catch (System.Text.DecoderFallbackException) { damaged.Add(relative + " (no es UTF-8 válido)"); continue; }
+            var lines = text.Split('\n');
+            for (var i = 0; i < lines.Length; i++)
+                if (MojibakePattern.IsMatch(lines[i])) { damaged.Add($"{relative}:{i + 1}"); break; }
+        }
+        Assert.True(damaged.Count == 0, "Acentos corruptos (mojibake) o codificación inválida en: " + string.Join(", ", damaged));
+    }
     private static string FindRepositoryRoot()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)

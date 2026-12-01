@@ -74,10 +74,14 @@ internal static class PdfRoute
 
     /// <summary>
     /// Gancho SOLO de pruebas: <c>OAK_RENDERWORKER_TEST_FAIL_PAGES=2,5</c> hace fallar esas páginas (índice desde 0) como si el renderizador de Windows fallara a mitad de un PDF que sí cargó, algo que no se puede fabricar con un PDF
-    /// sintético. La aplicación nunca define esta variable.
+    /// sintético. Solo existe en compilaciones Debug (`#if DEBUG`): el ejecutable publicado la ignora.
     /// </summary>
     private static HashSet<int> ForcedFailures() =>
+#if DEBUG
         [.. (Environment.GetEnvironmentVariable("OAK_RENDERWORKER_TEST_FAIL_PAGES") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(s => int.TryParse(s, out var n) ? n : -1)];
+#else
+        [];   // en el ejecutable PUBLICADO (Release) el gancho NO EXISTE: la variable se ignora (hay una prueba que construye el Release y lo comprueba)
+#endif
 
     private static async Task RenderAsync(PdfPage page, string path, int w, int h, bool jpeg)
     {
