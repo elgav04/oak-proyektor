@@ -37,6 +37,11 @@ public class HandlerTests
         var audio = new OakProyektor.Tests.Playback.FakeAudioService();
         var mediaStorage = new MediaStorage(Path.Combine(Path.GetTempPath(), "oak-handler-test-media-" + Guid.NewGuid().ToString("N")));
         var importer = new MediaImportService(media, mediaStorage, new PhysicalMediaFileSystem(), new DriveFreeSpaceProvider(), new FileSourceOpener(), new Outbox(NullLogger<Outbox>.Instance), NullLogger<MediaImportService>.Instance);
+        // Presentaciones (v20): un repositorio en memoria y un conversor simulado; ninguno toca la BD ni lanza PowerPoint.
+        var presentations = new OakProyektor.Tests.Presentations.FakePresentationRepository();
+        var presentationSessions = new OakProyektor.App.Presentations.PresentationSessionStore();
+        var presentationImporter = new OakProyektor.App.Presentations.PresentationImportService(presentations, media, mediaStorage, new PhysicalMediaFileSystem(), new DriveFreeSpaceProvider(), new FileSourceOpener(),
+            new OakProyektor.Tests.Presentations.FakeRenderWorker(), new OakProyektor.Tests.Presentations.FakeDetector(), new OakProyektor.Tests.Presentations.RecordingSink(), null, NullLogger<OakProyektor.App.Presentations.PresentationImportService>.Instance);
         IIpcHandler[] handlers =
         [
             new DisplayListHandler(new FakeDisplayManager(displays)),
@@ -92,13 +97,19 @@ public class HandlerTests
             new MediaDeleteHandler(media, mediaStorage, output, new Outbox(NullLogger<Outbox>.Instance), NullLogger<MediaDeleteHandler>.Instance),
             new MediaCreateFolderHandler(media, new Outbox(NullLogger<Outbox>.Instance)), new MediaRenameFolderHandler(media, new Outbox(NullLogger<Outbox>.Instance)), new MediaDeleteFolderHandler(media, new Outbox(NullLogger<Outbox>.Instance)),
             new MediaReportProbeHandler(media, mediaStorage, new OakProyektor.Tests.Playback.FakeAudioBackend(), new Outbox(NullLogger<Outbox>.Instance)), new MediaSetThumbnailHandler(media, mediaStorage, new Outbox(NullLogger<Outbox>.Instance)),
-            new MediaVerifyLibraryHandler(new MediaLibraryMaintenance(media, mediaStorage, NullLogger<MediaLibraryMaintenance>.Instance), new Outbox(NullLogger<Outbox>.Instance)),
+            new MediaVerifyLibraryHandler(new MediaLibraryMaintenance(media, mediaStorage, NullLogger<MediaLibraryMaintenance>.Instance), new Outbox(NullLogger<Outbox>.Instance), new OakProyektor.App.Presentations.PresentationSessionStore()),
             new MediaSetBackgroundHandler(media, mediaStorage, new PhysicalMediaFileSystem(), output),
             // Reproducción y audio (v18): un servicio de audio de mentira y un enumerador simulado.
             new MediaPlayHandler(media, mediaStorage, new PhysicalMediaFileSystem(), output, audio, new InMemorySettings()), new MediaPauseHandler(output, audio), new MediaResumeHandler(output, audio),
             new MediaSeekHandler(output, audio), new MediaSetVolumeHandler(output, audio), new MediaStopHandler(output, audio), new MediaStopAllHandler(output, audio), new MediaReportProgressHandler(output),
             new AudioGetStateHandler(audio), new AudioSetDeviceHandler(new InMemorySettings(), audio, new OakProyektor.Tests.Playback.FakeDeviceEnumerator()),
             new AudioSetMasterVolumeHandler(new InMemorySettings(), audio, output), new AudioSetSettingsHandler(new InMemorySettings(), audio, output), new AudioTestHandler(audio),
+            // Presentaciones (v20)
+            new PresentationListHandler(presentations, mediaStorage), new PresentationGetHandler(presentations, mediaStorage), new PresentationGetCapabilitiesHandler(new OakProyektor.Tests.Presentations.FakeRenderWorker(), new OakProyektor.Tests.Presentations.FakeDetector()),
+            new PresentationImportHandler(presentationImporter), new PresentationRerenderHandler(presentationImporter), new PresentationCancelImportHandler(presentationImporter),
+            new PresentationRenameHandler(presentations, new Outbox(NullLogger<Outbox>.Instance)),
+            new PresentationDeleteHandler(presentations, presentationSessions, new OakProyektor.App.Presentations.PresentationFileCollector(presentations, mediaStorage, NullLogger<OakProyektor.App.Presentations.PresentationFileCollector>.Instance), new Outbox(NullLogger<Outbox>.Instance)),
+            new PresentationShowHandler(presentations, mediaStorage, new PhysicalMediaFileSystem(), presentationSessions, output), new PresentationGotoHandler(presentationSessions, output), new OutputReportContentFailureHandler(output),
         ];
         return (new IpcDispatcher(handlers, NullLogger<IpcDispatcher>.Instance), output);
     }

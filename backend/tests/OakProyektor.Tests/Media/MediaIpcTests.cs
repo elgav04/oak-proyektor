@@ -42,7 +42,7 @@ public sealed class MediaIpcTests : IAsyncLifetime
             new MediaListHandler(_repo, _storage, new FakeSpace(free: 123456)), new MediaGetHandler(_repo, _storage), new MediaImportHandler(importer), new MediaCancelImportHandler(importer),
             new MediaRenameHandler(_repo, _outbox), new MediaMoveHandler(_repo, _outbox), new MediaDeleteHandler(_repo, _storage, _output, _outbox, NullLogger<MediaDeleteHandler>.Instance),
             new MediaCreateFolderHandler(_repo, _outbox), new MediaRenameFolderHandler(_repo, _outbox), new MediaDeleteFolderHandler(_repo, _outbox),
-            new MediaReportProbeHandler(_repo, _storage, _audio, _outbox), new MediaSetThumbnailHandler(_repo, _storage, _outbox), new MediaVerifyLibraryHandler(maintenance, _outbox),
+            new MediaReportProbeHandler(_repo, _storage, _audio, _outbox), new MediaSetThumbnailHandler(_repo, _storage, _outbox), new MediaVerifyLibraryHandler(maintenance, _outbox, new OakProyektor.App.Presentations.PresentationSessionStore()),
             new MediaSetBackgroundHandler(_repo, _storage, _fs, _output),
         ];
         _dispatcher = new IpcDispatcher(handlers, _dispatcherLog);

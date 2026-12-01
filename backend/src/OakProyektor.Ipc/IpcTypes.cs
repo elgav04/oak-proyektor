@@ -1,4 +1,4 @@
-﻿namespace OakProyektor.Ipc;
+namespace OakProyektor.Ipc;
 
 public static class IpcKind
 {
@@ -111,6 +111,22 @@ public static class IpcTypes
     public const string AudioSetSettings = "audio.setSettings";
     public const string AudioTest = "audio.test";
     public const string AudioStateChanged = "audio.stateChanged";
+    // v20: presentaciones
+    public const string PresentationList = "presentation.list";
+    public const string PresentationGet = "presentation.get";
+    public const string PresentationGetCapabilities = "presentation.getCapabilities";
+    public const string PresentationImport = "presentation.import";
+    public const string PresentationRerender = "presentation.rerender";
+    public const string PresentationCancelImport = "presentation.cancelImport";
+    public const string PresentationRename = "presentation.rename";
+    public const string PresentationDelete = "presentation.delete";
+    public const string PresentationShow = "presentation.show";
+    public const string PresentationGoto = "presentation.goto";
+    public const string PresentationImportProgress = "presentation.importProgress";
+    public const string PresentationImportFinished = "presentation.importFinished";
+    public const string PresentationChanged = "presentation.changed";
+    public const string OutputReportContentFailure = "output.reportContentFailure";
+    public const string OutputContentFailed = "output.contentFailed";
 }
 
 public sealed record MessageDescriptor(string Type, string Kind);
@@ -285,6 +301,24 @@ public static class IpcCatalog
         new(IpcTypes.AudioSetSettings, IpcKind.Command),
         new(IpcTypes.AudioTest, IpcKind.Command),
         new(IpcTypes.AudioStateChanged, IpcKind.Event),
+        new(IpcTypes.PresentationList, IpcKind.Query),
+        new(IpcTypes.PresentationList, IpcKind.Reply),
+        new(IpcTypes.PresentationGet, IpcKind.Query),
+        new(IpcTypes.PresentationGet, IpcKind.Reply),
+        new(IpcTypes.PresentationGetCapabilities, IpcKind.Query),
+        new(IpcTypes.PresentationGetCapabilities, IpcKind.Reply),
+        new(IpcTypes.PresentationImport, IpcKind.Command),
+        new(IpcTypes.PresentationRerender, IpcKind.Command),
+        new(IpcTypes.PresentationCancelImport, IpcKind.Command),
+        new(IpcTypes.PresentationRename, IpcKind.Command),
+        new(IpcTypes.PresentationDelete, IpcKind.Command),
+        new(IpcTypes.PresentationShow, IpcKind.Command),
+        new(IpcTypes.PresentationGoto, IpcKind.Command),
+        new(IpcTypes.PresentationImportProgress, IpcKind.Event),
+        new(IpcTypes.PresentationImportFinished, IpcKind.Event),
+        new(IpcTypes.PresentationChanged, IpcKind.Event),
+        new(IpcTypes.OutputReportContentFailure, IpcKind.Command),
+        new(IpcTypes.OutputContentFailed, IpcKind.Event),
     ];
 }
 

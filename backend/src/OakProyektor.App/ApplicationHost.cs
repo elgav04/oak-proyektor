@@ -173,8 +173,24 @@ internal sealed class ApplicationHost : IAsyncDisposable
             new Presentations.ProcessWorkerLauncher(Presentations.RenderWorkerLocator.DefaultPath, sp.GetRequiredService<ILogger<Presentations.ProcessWorkerLauncher>>()),
             sp.GetRequiredService<Presentations.IPowerPointProcessControl>(), () => File.Exists(Presentations.RenderWorkerLocator.DefaultPath), sp.GetRequiredService<ILogger<Presentations.RenderWorkerSupervisor>>()));
         services.AddSingleton<Presentations.PowerPointOrphanSweeper>();
-        services.AddSingleton<Presentations.PresentationFileCollector>();
+        // Lo que la salida muestra o precarga nunca se recolecta (borrar una presentación que está en pantalla no puede dejar su imagen sin archivo).
+        services.AddSingleton(sp => new Presentations.PresentationFileCollector(sp.GetRequiredService<Data.Presentations.IPresentationRepository>(), sp.GetRequiredService<Media.MediaStorage>(),
+            sp.GetRequiredService<ILogger<Presentations.PresentationFileCollector>>(), () => Presentations.PresentationProtection.ShasOf(sp.GetRequiredService<IOutputController>().Snapshot().State)));
         services.AddSingleton<Presentations.PresentationStartup>();
+        services.AddSingleton<Presentations.PresentationSessionStore>();
+        services.AddSingleton<Presentations.IPresentationImportSink, Presentations.OutboxPresentationImportSink>();
+        services.AddSingleton<Presentations.PresentationImportService>();
+        services.AddSingleton<IIpcHandler, Handlers.PresentationListHandler>();
+        services.AddSingleton<IIpcHandler, Handlers.PresentationGetHandler>();
+        services.AddSingleton<IIpcHandler, Handlers.PresentationGetCapabilitiesHandler>();
+        services.AddSingleton<IIpcHandler, Handlers.PresentationImportHandler>();
+        services.AddSingleton<IIpcHandler, Handlers.PresentationRerenderHandler>();
+        services.AddSingleton<IIpcHandler, Handlers.PresentationCancelImportHandler>();
+        services.AddSingleton<IIpcHandler, Handlers.PresentationRenameHandler>();
+        services.AddSingleton<IIpcHandler, Handlers.PresentationDeleteHandler>();
+        services.AddSingleton<IIpcHandler, Handlers.PresentationShowHandler>();
+        services.AddSingleton<IIpcHandler, Handlers.PresentationGotoHandler>();
+        services.AddSingleton<IIpcHandler, Handlers.OutputReportContentFailureHandler>();
         services.AddSingleton<IIpcHandler, Handlers.MediaListHandler>();
         services.AddSingleton<IIpcHandler, Handlers.MediaGetHandler>();
         services.AddSingleton<IIpcHandler, Handlers.MediaImportHandler>();

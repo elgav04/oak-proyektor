@@ -1,4 +1,4 @@
-﻿namespace OakProyektor.Ipc;
+namespace OakProyektor.Ipc;
 
 /// <summary>Carril de entrada de un mensaje (ver <see cref="IpcPriority.LaneOf"/>).</summary>
 public enum IpcLane
@@ -36,7 +36,9 @@ public static class IpcPriority
     public static bool IsHigh(IpcEnvelope envelope) =>
         envelope.Kind == IpcKind.Command && envelope.Type is IpcTypes.OutputSetMaster or IpcTypes.OutputRecover or IpcTypes.AlertShow or IpcTypes.AlertHide
             // Pausar, detener y «Silencio» nunca esperan (solo tocan memoria). Las órdenes de reproducción que viajan por otros carriles se ordenan por su número de llegada (TransportOrder).
-            or IpcTypes.MediaPause or IpcTypes.MediaStop or IpcTypes.MediaStopAll;
+            or IpcTypes.MediaPause or IpcTypes.MediaStop or IpcTypes.MediaStopAll
+            // Cancelar una importación de presentación solo activa una bandera (el conversor se mata dentro del hilo de la importación): nunca espera.
+            or IpcTypes.PresentationCancelImport;
 
     public static IpcLane LaneOf(IpcEnvelope envelope)
     {
@@ -53,7 +55,9 @@ public static class IpcPriority
                 or IpcTypes.MediaImport or IpcTypes.MediaRename or IpcTypes.MediaMove or IpcTypes.MediaDelete or IpcTypes.MediaCreateFolder or IpcTypes.MediaRenameFolder
                 or IpcTypes.MediaDeleteFolder or IpcTypes.MediaReportProbe or IpcTypes.MediaSetThumbnail or IpcTypes.MediaVerifyLibrary or IpcTypes.MediaSetBackground
                 // Reproducir resuelve la copia local en la BD y comprueba el archivo en disco; «Probar sonido» abre un dispositivo de audio (puede tardar). Pausar/detener/Silencio van por Prioridad.
-                or IpcTypes.MediaPlay or IpcTypes.AudioTest => IpcLane.Slow,
+                or IpcTypes.MediaPlay or IpcTypes.AudioTest
+                // Presentaciones: importar y volver a convertir lanzan un proceso hijo; renombrar y borrar escriben en la BD; `show` valida en disco los archivos de TODAS las diapositivas. `goto` es solo memoria: va en Live.
+                or IpcTypes.PresentationImport or IpcTypes.PresentationRerender or IpcTypes.PresentationRename or IpcTypes.PresentationDelete or IpcTypes.PresentationShow => IpcLane.Slow,
             _ => IpcLane.Live,
         };
     }

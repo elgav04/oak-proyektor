@@ -158,6 +158,28 @@ public partial class ProtocolFormatTests
         new(typeof(MediaSetBackgroundPayload), "MediaSetBackgroundPayload", Direction.ToBackend),
         new(typeof(MediaImportProgressPayload), "MediaImportProgressPayload", Direction.FromBackend),
         new(typeof(MediaImportFinishedPayload), "MediaImportFinishedPayload", Direction.FromBackend),
+        new(typeof(PresentationItemDto), "PresentationItemDto", Direction.FromBackend),
+        new(typeof(PresentationListRequest), "PresentationListRequest", Direction.ToBackend),
+        new(typeof(PresentationListPayload), "PresentationListPayload", Direction.FromBackend),
+        new(typeof(PresentationGetRequest), "PresentationGetRequest", Direction.ToBackend),
+        new(typeof(PresentationSlideDto), "PresentationSlideDto", Direction.FromBackend),
+        new(typeof(PresentationDetailPayload), "PresentationDetailPayload", Direction.FromBackend),
+        new(typeof(PresentationPowerPointDto), "PresentationPowerPointDto", Direction.FromBackend),
+        new(typeof(PresentationCapabilitiesPayload), "PresentationCapabilitiesPayload", Direction.FromBackend),
+        new(typeof(PresentationImportPayload), "PresentationImportPayload", Direction.ToBackend),
+        new(typeof(PresentationRerenderPayload), "PresentationRerenderPayload", Direction.ToBackend),
+        new(typeof(PresentationRenamePayload), "PresentationRenamePayload", Direction.ToBackend),
+        new(typeof(PresentationDeletePayload), "PresentationDeletePayload", Direction.ToBackend),
+        new(typeof(PresentationShowPayload), "PresentationShowPayload", Direction.ToBackend),
+        new(typeof(PresentationGotoPayload), "PresentationGotoPayload", Direction.ToBackend),
+        new(typeof(PresentationImportProgressPayload), "PresentationImportProgressPayload", Direction.FromBackend),
+        new(typeof(PresentationWarningDto), "PresentationWarningDto", Direction.FromBackend),
+        new(typeof(PresentationDecisionDto), "PresentationDecisionDto", Direction.FromBackend),
+        new(typeof(PresentationImportFinishedPayload), "PresentationImportFinishedPayload", Direction.FromBackend),
+        new(typeof(PresentationChangedPayload), "PresentationChangedPayload", Direction.FromBackend),
+        new(typeof(OutputReportContentFailurePayload), "OutputReportContentFailurePayload", Direction.ToBackend),
+        new(typeof(OutputContentFailedPayload), "OutputContentFailedPayload", Direction.FromBackend),
+        new(typeof(SlideImage), "SlideImage", Direction.FromBackend),
         new(typeof(MediaChangedPayload), "MediaChangedPayload", Direction.FromBackend),
         // Reproducción y audio (v18). ForegroundMedia y AudioSettingsPayload: regla más estricta (la de lo que C# envía).
         new(typeof(ForegroundMedia), "ForegroundMedia", Direction.FromBackend),
@@ -192,6 +214,8 @@ public partial class ProtocolFormatTests
         ["TextAlign"] = typeof(TextAlign),
         ["VerticalAlign"] = typeof(VerticalAlign),
         ["BackgroundFailureReason"] = typeof(BackgroundFailureReason),
+        ["ContentFailureReason"] = typeof(ContentFailureReason),
+        ["PresentationSourceType"] = typeof(OakProyektor.Core.Presentations.PresentationSourceType),
         ["SongAtEnd"] = typeof(SongAtEnd),
         ["PlaylistOnItemEnd"] = typeof(PlaylistOnItemEnd),
         ["AlertMode"] = typeof(AlertMode),
@@ -207,7 +231,7 @@ public partial class ProtocolFormatTests
         ["AudioTrackPhase"] = typeof(AudioTrackPhase),
     };
 
-    private static readonly Type[] WireEnums = [typeof(MasterMode), typeof(DatabaseState), typeof(OutputPauseReason), typeof(DisplayLostPolicy), typeof(BackgroundKind), typeof(TextAlign), typeof(VerticalAlign), typeof(BackgroundFailureReason), typeof(SongAtEnd), typeof(PlaylistOnItemEnd), typeof(AlertMode), typeof(AlertPosition), typeof(OakProyektor.Core.Media.MediaItemKind), typeof(OakProyektor.Core.Media.MediaStatus), typeof(ForegroundPhase), typeof(ForegroundBackdrop), typeof(ForegroundEndAction), typeof(PlaybackTarget), typeof(ReportedPlayback), typeof(AudioTestTarget), typeof(AudioTrackPhase)];
+    private static readonly Type[] WireEnums = [typeof(MasterMode), typeof(DatabaseState), typeof(OutputPauseReason), typeof(DisplayLostPolicy), typeof(BackgroundKind), typeof(TextAlign), typeof(VerticalAlign), typeof(BackgroundFailureReason), typeof(ContentFailureReason), typeof(OakProyektor.Core.Presentations.PresentationSourceType), typeof(SongAtEnd), typeof(PlaylistOnItemEnd), typeof(AlertMode), typeof(AlertPosition), typeof(OakProyektor.Core.Media.MediaItemKind), typeof(OakProyektor.Core.Media.MediaStatus), typeof(ForegroundPhase), typeof(ForegroundBackdrop), typeof(ForegroundEndAction), typeof(PlaybackTarget), typeof(ReportedPlayback), typeof(AudioTestTarget), typeof(AudioTrackPhase)];
 
     /// <summary>Nombre en protocol.ts de los tipos de C# cuyo nombre difiere.</summary>
     private static string TsNameOf(Type t) => t == typeof(IpcError) ? "IpcErrorPayload" : t.Name;
@@ -220,7 +244,7 @@ public partial class ProtocolFormatTests
     {
         [18] = "31b03b84b856fb7d47e5e495fcba46a5f108b4b0ccd3ca83b6a4b5d33fcbd5da",
         [19] = "a5a6090abfd9b3b61468d091f6956c720774e5dd6a0610135134989daf065e9e",
-        [20] = "e0c54152dd18124060675726dfed82c2956f6f2cda5e1c5f6b3a3a2368384273",      // PROVISIONAL mientras se completa la v20 (aún no publicada): se vuelve a fijar en cada paso hasta cerrar la etapa
+        [20] = "1143065916ae8e4ada80ae97eceb2e0289944c5aaf461b3839dac29b3435fe13",      // PROVISIONAL mientras se completa la v20 (aún no publicada): se vuelve a fijar en cada paso hasta cerrar la etapa
         [3] = "efee82b9a3b116fe10d0d29f9bc49cc8e4b5c70be8636fbe26a5986846b94d0b",
         [4] = "2acd299b86c38d491db90fe708f4ab670a8a583ba376229ceda88a8440ae8318",
         [5] = "23f336405eb149dc5492da3c76522deab42c4c39bc1db04863c4096c6201998e",

@@ -257,13 +257,14 @@ internal sealed class MediaSetThumbnailHandler(IMediaRepository media, MediaStor
     }
 }
 
-internal sealed class MediaVerifyLibraryHandler(MediaLibraryMaintenance maintenance, IOutbox outbox) : IIpcHandler
+internal sealed class MediaVerifyLibraryHandler(MediaLibraryMaintenance maintenance, IOutbox outbox, Presentations.PresentationSessionStore sessions) : IIpcHandler
 {
     public string Kind => IpcKind.Command;
     public string Type => IpcTypes.MediaVerifyLibrary;
     public async Task<object?> HandleAsync(IpcEnvelope request, CancellationToken cancellationToken)
     {
         var result = await MediaIpc.RunAsync(() => maintenance.VerifyAsync(cancellationToken)).ConfigureAwait(false);
+        sessions.Invalidate();   // pudo marcar imágenes de diapositivas como faltantes o devolverlas: la sesión de la presentación proyectada ya no es fiable (el siguiente goto pide un show)
         MediaIpc.PublishChanged(outbox, request.Id, "verified", null, result.Missing);
         return null;
     }

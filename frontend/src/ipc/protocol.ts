@@ -160,6 +160,24 @@ export const MESSAGE_CATALOG = [
   { type: "audio.setSettings", kind: "command" },
   { type: "audio.test", kind: "command" },
   { type: "audio.stateChanged", kind: "event" },
+  { type: "presentation.list", kind: "query" },
+  { type: "presentation.list", kind: "reply" },
+  { type: "presentation.get", kind: "query" },
+  { type: "presentation.get", kind: "reply" },
+  { type: "presentation.getCapabilities", kind: "query" },
+  { type: "presentation.getCapabilities", kind: "reply" },
+  { type: "presentation.import", kind: "command" },
+  { type: "presentation.rerender", kind: "command" },
+  { type: "presentation.cancelImport", kind: "command" },
+  { type: "presentation.rename", kind: "command" },
+  { type: "presentation.delete", kind: "command" },
+  { type: "presentation.show", kind: "command" },
+  { type: "presentation.goto", kind: "command" },
+  { type: "presentation.importProgress", kind: "event" },
+  { type: "presentation.importFinished", kind: "event" },
+  { type: "presentation.changed", kind: "event" },
+  { type: "output.reportContentFailure", kind: "command" },
+  { type: "output.contentFailed", kind: "event" },
   { type: "bible.setSettings", kind: "command" },
 ] as const;
 
@@ -1381,6 +1399,177 @@ export interface AudioSetMasterVolumePayload {
 export interface AudioTestPayload {
   target: AudioTestTarget;
 }
+// ───────────────────────────── Presentaciones (v20) ─────────────────────────────
+// Los TÍTULOS y nombres de archivo viajan solo en las consultas y respuestas que los necesitan; los eventos llevan ids y conteos.
+
+export type PresentationSourceType = "custom" | "pdf" | "ppt" | "pptx";
+
+/** Una presentación en la lista. `thumbnailUrl` = miniatura de la primera diapositiva (nula si falta). `originalMissing`: sin el original conservado no se puede volver a convertir. */
+export interface PresentationItemDto {
+  id: number;
+  title: string;
+  sourceType: PresentationSourceType;
+  originalFileName: string | null;
+  sourceBytes: number | null;
+  slideCount: number;
+  skippedHidden: number;
+  missingSlides: number;
+  originalMissing: boolean;
+  longSidePx: number;
+  imagesBytes: number;
+  revision: number;
+  thumbnailUrl: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** `presentation.list`: `query` filtra por título; como mucho 500 por consulta. */
+export interface PresentationListRequest {
+  query: string | null;
+  limit: number | null;
+}
+
+export interface PresentationListPayload {
+  items: PresentationItemDto[];
+  truncated: boolean;
+  totalItems: number;
+}
+
+export interface PresentationGetRequest {
+  id: number;
+}
+
+/** `missing`: la imagen no está (se salta al navegar). `thumbnailUrl` nula = sin miniatura. */
+export interface PresentationSlideDto {
+  index: number;
+  mediaId: number | null;
+  thumbnailUrl: string | null;
+  width: number | null;
+  height: number | null;
+  missing: boolean;
+}
+
+/** `mixedAspect`: no todas las diapositivas tienen la misma proporción (se muestran enteras, con franjas negras). */
+export interface PresentationDetailPayload {
+  item: PresentationItemDto;
+  slides: PresentationSlideDto[];
+  mixedAspect: boolean;
+}
+
+/** `state`: "available" | "notInstalled". */
+export interface PresentationPowerPointDto {
+  state: string;
+  version: string | null;
+}
+
+/** Reply de `presentation.getCapabilities`: lo ya calculado al arrancar (NO lanza PowerPoint). */
+export interface PresentationCapabilitiesPayload {
+  pdf: boolean;
+  powerPoint: PresentationPowerPointDto;
+  longSidePx: number;
+  maxSourceMiB: number;
+  maxSlides: number;
+}
+
+/** `presentation.import`: vuelve AL INSTANTE; el resultado llega como `presentation.importFinished` con el id de este comando. `path` = ruta COMPLETA del archivo. */
+export interface PresentationImportPayload {
+  path: string;
+  title: string | null;
+  longSidePx: number | null;
+  replaceId: number | null;
+  expectedRevision: number | null;
+  asNew: boolean;
+}
+
+/** `presentation.rerender`: «Volver a convertir» desde el original conservado. */
+export interface PresentationRerenderPayload {
+  id: number;
+  expectedRevision: number;
+  longSidePx: number | null;
+}
+
+export interface PresentationRenamePayload {
+  id: number;
+  expectedRevision: number;
+  title: string;
+}
+
+export interface PresentationDeletePayload {
+  id: number;
+  expectedRevision: number;
+}
+
+/** `presentation.show` (carril lento): abre la sesión y proyecta la diapositiva `index` (desde 0). `transitionMs` nulo = el fundido por defecto (200 ms). */
+export interface PresentationShowPayload {
+  presentationId: number;
+  index: number;
+  origin: SlideOrigin | null;
+  transitionMs: number | null;
+}
+
+/** `presentation.goto` (carril en vivo, solo memoria): sin sesión abierta con `show` falla con `presentation.notLoaded` y el panel manda `show` una sola vez. */
+export interface PresentationGotoPayload {
+  presentationId: number;
+  index: number;
+  origin: SlideOrigin | null;
+  transitionMs: number | null;
+}
+
+export interface PresentationImportProgressPayload {
+  importId: string;
+  phase: string;
+  done: number;
+  total: number;
+}
+
+/** `code`: "hiddenSkipped" | "pagesReplaced". */
+export interface PresentationWarningDto {
+  code: string;
+  count: number;
+}
+
+/** `kind`: "similar" (otra versión de un archivo ya importado). `existingId`: la presentación existente. */
+export interface PresentationDecisionDto {
+  kind: string;
+  existingId: number;
+}
+
+/** `decision` no nulo = `errorCode` "presentation.needsDecision": nada se importó todavía. `alreadyImported`: ese archivo ya estaba (no es un fallo). */
+export interface PresentationImportFinishedPayload {
+  importId: string;
+  ok: boolean;
+  errorCode: string | null;
+  errorMessage: string | null;
+  presentationId: number | null;
+  slideCount: number;
+  warnings: PresentationWarningDto[];
+  decision: PresentationDecisionDto | null;
+  alreadyImported: boolean;
+}
+
+/** `kind`: "created" | "updated" | "renamed" | "deleted". `count`: elementos de listas que quedaron «faltantes» al borrar. */
+export interface PresentationChangedPayload {
+  commandId: string;
+  kind: string;
+  presentationId: number | null;
+  count: number;
+}
+
+export type ContentFailureReason = "decodeFailed" | "loadTimeout";
+
+/** Lo manda la SALIDA: la imagen del slide `slideId` no se pudo mostrar. */
+export interface OutputReportContentFailurePayload {
+  slideId: string;
+  reason: ContentFailureReason;
+}
+
+/** Al panel: el aviso en español con la posición de la diapositiva (nunca nombres). */
+export interface OutputContentFailedPayload {
+  reason: ContentFailureReason;
+  message: string;
+  slideNumber: number | null;
+}
+
 /** Payload de cada comando (UI → C#). */
 export interface CommandPayloads {
   "output.open": OutputOpenPayload;
@@ -1392,6 +1581,7 @@ export interface CommandPayloads {
   "output.clearContent": OutputClearContentPayload;
   "output.retryBackground": EmptyPayload;
   "output.reportBackgroundFailure": OutputReportBackgroundFailurePayload;
+  "output.reportContentFailure": OutputReportContentFailurePayload;
   "settings.setAutoRestore": SetAutoRestorePayload;
   "settings.setDisplayLostPolicy": SetDisplayLostPolicyPayload;
   "settings.setPanelAlertOnOutput": SetPanelAlertOnOutputPayload;
@@ -1440,6 +1630,13 @@ export interface CommandPayloads {
   "audio.setMasterVolume": AudioSetMasterVolumePayload;
   "audio.setSettings": AudioSettingsPayload;
   "audio.test": AudioTestPayload;
+  "presentation.import": PresentationImportPayload;
+  "presentation.rerender": PresentationRerenderPayload;
+  "presentation.cancelImport": EmptyPayload;
+  "presentation.rename": PresentationRenamePayload;
+  "presentation.delete": PresentationDeletePayload;
+  "presentation.show": PresentationShowPayload;
+  "presentation.goto": PresentationGotoPayload;
 }
 
 /** Payload de cada evento (C# → UI). */
@@ -1461,6 +1658,10 @@ export interface EventPayloads {
   "media.playbackFailed": MediaPlaybackFailedPayload;
   "media.ended": MediaEndedPayload;
   "audio.stateChanged": AudioStatePayload;
+  "presentation.importProgress": PresentationImportProgressPayload;
+  "presentation.importFinished": PresentationImportFinishedPayload;
+  "presentation.changed": PresentationChangedPayload;
+  "output.contentFailed": OutputContentFailedPayload;
 }
 
 /** Payload de cada query y de su reply. */
@@ -1490,6 +1691,9 @@ export interface QueryPayloads {
   "media.list": { request: MediaListRequest; reply: MediaListPayload };
   "media.get": { request: MediaGetRequest; reply: MediaItemDto };
   "audio.getState": { request: EmptyPayload; reply: AudioStatePayload };
+  "presentation.list": { request: PresentationListRequest; reply: PresentationListPayload };
+  "presentation.get": { request: PresentationGetRequest; reply: PresentationDetailPayload };
+  "presentation.getCapabilities": { request: EmptyPayload; reply: PresentationCapabilitiesPayload };
 }
 
 export type CommandType = keyof CommandPayloads;

@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Abstractions;
 using OakProyektor.App;
 using OakProyektor.App.Handlers;
 using OakProyektor.Core.Output;
@@ -132,6 +132,7 @@ public class InboundProcessorTests
         Assert.Equal(["alert.delete", "alert.save", "audio.test", "bible.import", "bible.search",
                       "media.createFolder", "media.delete", "media.deleteFolder", "media.import", "media.move", "media.play", "media.rename", "media.renameFolder", "media.reportProbe", "media.setBackground", "media.setThumbnail", "media.verifyLibrary", "output.close", "output.open", "output.retryBackground", "output.setBackground",
                       "playlist.addItem", "playlist.create", "playlist.delete", "playlist.duplicate", "playlist.moveItem", "playlist.removeItem", "playlist.update", "playlist.updateItem",
+                      "presentation.delete", "presentation.import", "presentation.rename", "presentation.rerender", "presentation.show",
                       "song.delete", "song.restoreRevision", "song.save", "song.search"], slow);
     }
 

@@ -33,6 +33,18 @@ internal sealed class FakeOutputController : IOutputController
             State = next; LastOrigin = origin; Calls.Add($"showContent:{blocks.Count}:{transitionMs}"); return true;
         }
     }
+    public List<(SlideImage Image, SlideOrigin? Origin, long Order)> Images { get; } = [];
+    public bool ShowImage(SlideImage image, SlideOrigin? origin, int transitionMs, long order = 0)
+    {
+        lock (_contentLock)
+        {
+            var slide = new Slide($"img{Images.Count + 1}", [], TextTheme.Default, origin, image);
+            if (ContentChanges.Show(State, _contentOrder, order > 0 ? order : ++_fakeClock, slide, transitionMs) is not { } next) { Calls.Add("showImage:IGNORED"); return false; }
+            State = next; Images.Add((image, origin, order)); Calls.Add($"showImage:{origin?.Position.ToString() ?? "-"}:{transitionMs}"); return true;
+        }
+    }
+    public List<(string SlideId, ContentFailureReason Reason)> ContentFailures { get; } = [];
+    public void ReportContentFailure(string slideId, ContentFailureReason reason) { ContentFailures.Add((slideId, reason)); Calls.Add($"contentFailure:{reason}"); }
     public bool ClearContent(int transitionMs, long order = 0)
     {
         lock (_contentLock)

@@ -15,6 +15,10 @@ public static class PresentationErrorCodes
     public const string InvalidRequest = "presentation.invalidRequest";
     /// <summary>Ya hay una presentación con el MISMO original (mismo SHA-256).</summary>
     public const string DuplicateSource = "presentation.duplicateSource";
+    /// <summary><c>presentation.goto</c> sin una sesión abierta con <c>presentation.show</c> (o invalidada): el panel manda show una sola vez.</summary>
+    public const string NotLoaded = "presentation.notLoaded";
+    /// <summary>La diapositiva pedida no tiene imagen (falta el archivo): se salta al navegar.</summary>
+    public const string SlideMissing = "presentation.slideMissing";
 }
 
 /// <summary>Fallo esperado del módulo de presentaciones. El mensaje NUNCA cita títulos, nombres de archivo ni rutas del operador.</summary>

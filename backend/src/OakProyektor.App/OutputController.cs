@@ -33,6 +33,12 @@ internal interface IOutputController
     /// <summary>Devuelve false si se ignoró por llegar DESPUÉS de un cambio de contenido posterior (<see cref="ContentOrderGuard"/>).</summary>
     bool ClearContent(int transitionMs, long order = 0);
     /// <summary>
+    /// v20: muestra una diapositiva de presentación (su imagen ya está validada: URL <c>file:///</c> construida por el backend). Pasa por la MISMA guarda de orden que el texto; devuelve false si se ignoró.
+    /// </summary>
+    bool ShowImage(SlideImage image, SlideOrigin? origin, int transitionMs, long order = 0);
+    /// <summary>La SALIDA informa de que no pudo mostrar la imagen del slide <paramref name="slideId"/>. Si ya no es el slide actual se ignora; si lo es, se avisa al panel (con la posición, nunca nombres).</summary>
+    void ReportContentFailure(string slideId, ContentFailureReason reason);
+    /// <summary>
     /// Muestra una alerta (ya validada y normalizada por el handler; <paramref name="durationSec"/> 0 = «hasta quitarla», con tope). Solo toca memoria: nunca espera a la BD ni al disco.
     /// Devuelve false si se IGNORÓ porque el operador quitó la alerta DESPUÉS de pedir esta (ver <see cref="AlertEngine"/>). Con la salida en pausa lanza <see cref="IpcException"/>
     /// (una alerta no sobrevive a una pausa). <paramref name="order"/> = número de llegada (0 = ahora).
@@ -188,6 +194,26 @@ internal sealed partial class OutputController : IOutputController
         var slide = new Slide($"s{Interlocked.Increment(ref _slideCounter)}", [.. blocks.Select(b => new TextBlock(b))], theme, origin);
         order = order > 0 ? order : _clock.Next();      // sin número (llamada interna): cuenta como «ahora», posterior a todo lo ya numerado
         return ApplyContent(state => ContentChanges.Show(state, _contentOrder, order, slide, transitionMs));
+    }
+
+    public bool ShowImage(SlideImage image, SlideOrigin? origin, int transitionMs, long order = 0)
+    {
+        var slide = new Slide($"s{Interlocked.Increment(ref _slideCounter)}", [], TextTheme.Default, origin, image);
+        order = order > 0 ? order : _clock.Next();
+        return ApplyContent(state => ContentChanges.Show(state, _contentOrder, order, slide, transitionMs));
+    }
+
+    public void ReportContentFailure(string slideId, ContentFailureReason reason)
+    {
+        int? number;
+        lock (_gate)
+        {
+            // Un informe de un slide que ya no es el actual (el operador cambió mientras tanto) no debe asustar al panel.
+            if (_state.Content.Slide is not { Image: not null } current || !string.Equals(current.Id, slideId, StringComparison.Ordinal)) return;
+            number = current.Origin is { } o ? o.Position + 1 : null;
+        }
+        _logger.LogWarning("La salida no pudo mostrar una diapositiva ({Reason}, posición {Number})", reason, number);
+        _outbox.Publish(IpcEnvelope.Create(IpcKind.Event, IpcTypes.OutputContentFailed, new OutputContentFailedPayload(reason, ContentFailures.Describe(reason, number), number)), Targets.Control);
     }
 
     public bool ClearContent(int transitionMs, long order = 0)
