@@ -128,6 +128,7 @@ public sealed class PresentationIpcTests : IDisposable
         Assert.Equal(5, _disk.Probes);                                                                  // los archivos de TODAS las diapositivas, una vez
         var shown = Assert.Single(_output.Images);
         Assert.Equal((origin, 7L), (shown.Origin, shown.Order));
+        Assert.Equal((1L, 2), (shown.Image.PresentationId, shown.Image.Index));                          // el estado confirmado dice QUÉ diapositiva es
         Assert.EndsWith(".png", shown.Image.Url);
         Assert.StartsWith("file:///", shown.Image.Url);
         Assert.Equal(3, shown.Image.Preload.Count);                                                      // las dos siguientes y la anterior

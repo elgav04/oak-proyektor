@@ -181,7 +181,7 @@ public partial class ProtocolContractTests
         Assert.Equal(JsonKeys(new PresentationFilePickedPayload("c", null)), TsFields("PresentationFilePickedPayload"));
         Assert.Equal(JsonKeys(new OutputReportContentFailurePayload("s", OakProyektor.Core.Output.ContentFailureReason.DecodeFailed)), TsFields("OutputReportContentFailurePayload"));
         Assert.Equal(JsonKeys(new OutputContentFailedPayload(OakProyektor.Core.Output.ContentFailureReason.DecodeFailed, "m", null)), TsFields("OutputContentFailedPayload"));
-        Assert.Equal(JsonKeys(new OakProyektor.Core.Output.SlideImage("file:///x", [])), TsFields("SlideImage"));
+        Assert.Equal(JsonKeys(new OakProyektor.Core.Output.SlideImage("file:///x", [], 1, 0)), TsFields("SlideImage"));
         Assert.Equal(JsonKeys(new OutputSetBackgroundPayload(BackgroundKind.Video, "C:\\a.mp4", null, true, 600)), TsFields("OutputSetBackgroundPayload"));
         Assert.Equal(JsonKeys(new OutputShowContentPayload(["x"], TextTheme.Default, 400)), TsFields("OutputShowContentPayload"));
         Assert.Equal(JsonKeys(new OutputShowContentPayload(["x"], TextTheme.Default, 400, new SlideOrigin(1, 2, SlideOrigin.Passage, 3))), TsFields("OutputShowContentPayload"));

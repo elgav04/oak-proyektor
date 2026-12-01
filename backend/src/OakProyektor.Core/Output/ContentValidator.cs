@@ -68,6 +68,7 @@ public static partial class ContentValidator
     public static string? ValidateImage(SlideImage? image)
     {
         if (image is null) return null;
+        if (image.PresentationId < 1 || image.Index is < 0 or > SlideOrigin.MaxPosition) return "La diapositiva no indica su presentación o su posición.";
         if (!IsLocalFileUrl(image.Url)) return "La imagen de la diapositiva no es una URL de archivo local válida.";
         if (image.Preload is null || image.Preload.Count > SlideImage.MaxPreload) return $"La precarga admite como mucho {SlideImage.MaxPreload} diapositivas.";
         if (image.Preload.Any(u => !IsLocalFileUrl(u))) return "Una imagen de precarga no es una URL de archivo local válida.";

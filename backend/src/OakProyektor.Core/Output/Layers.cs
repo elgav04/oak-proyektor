@@ -85,9 +85,10 @@ public sealed record SlideOrigin(long PlaylistId, long ItemId, string ItemType, 
 
 /// <summary>
 /// La imagen de una diapositiva de presentación (v20): <see cref="Url"/> = URL <c>file:///</c> de SU imagen, ya validada por el backend (la salida nunca recibe una ruta del cliente); <see cref="Preload"/> = hasta
-/// <see cref="MaxPreload"/> URL de las diapositivas vecinas, para que la salida las tenga decodificadas antes de que lleguen.
+/// <see cref="MaxPreload"/> URL de las diapositivas vecinas, para que la salida las tenga decodificadas antes de que lleguen. <see cref="PresentationId"/> e <see cref="Index"/> (desde 0) dicen QUÉ diapositiva es: el panel
+/// deriva de ellos «qué presentación está en vivo y en qué diapositiva» del estado que confirma el backend (nunca de una marca propia), así que sobrevive a recargar el panel y sirve al control remoto.
 /// </summary>
-public sealed record SlideImage(string Url, IReadOnlyList<string> Preload)
+public sealed record SlideImage(string Url, IReadOnlyList<string> Preload, long PresentationId, int Index)
 {
     public const int MaxPreload = 3;
 }

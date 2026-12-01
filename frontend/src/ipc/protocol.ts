@@ -270,6 +270,9 @@ export interface SlideOrigin {
 export interface SlideImage {
   url: string;
   preload: string[];
+  /** Qué diapositiva es (la presentación y su índice desde 0): el panel deriva de aquí «qué hay en vivo». */
+  presentationId: number;
+  index: number;
 }
 
 export interface Slide {

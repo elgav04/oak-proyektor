@@ -71,7 +71,7 @@ internal static class PresentationIpc
     {
         if (index >= session.Urls.Count) throw Invalid("La presentación no tiene esa diapositiva.");
         var url = session.Urls[index] ?? throw new IpcException(PresentationErrorCodes.SlideMissing, $"La diapositiva {index + 1} no está disponible (falta el archivo).");
-        return new SlideImage(url, session.PreloadFor(index));
+        return new SlideImage(url, session.PreloadFor(index), session.PresentationId, index);
     }
 }
 
