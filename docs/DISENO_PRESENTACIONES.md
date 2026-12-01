@@ -579,8 +579,13 @@ Ninguna: las cinco de la ronda anterior están respondidas (ver «Respuestas del
 
 **Cómo se prueba con PowerPoint real:** `$env:OAK_TEST_POWERPOINT = "1"; dotnet test backend\tests\OakProyektor.Tests --filter RenderWorkerPowerPointTests` con PowerPoint CERRADO. Las pruebas generan sus presentaciones con PowerPoint por COM (texto inventado), arrancan y cierran SU propio PowerPoint y comprueban que no queda ninguno. Sin la variable, o con un `POWERPNT` abierto, se omiten.
 
-**Etapa 3 — IPC.**
-6. Handlers e IPC v20 (queries `presentation.list/get/getCapabilities`, `import`, `rerender`, `cancelImport`, `rename`, `delete`, eventos), carriles, contratos, huella v20, ajustes `presentations`. *Commit.*
+**Etapa 3 — IPC: HECHA (2026-12-01; el usuario aprobó ampliarla con la guarda de orden, `show`/`goto` y la imagen del slide).**
+6. Protocolo v20 (base): `MediaItemKind.Document` entra limpio al enum (fuera `IsDocument`), versión única 20 en `IpcCatalog.ProtocolVersion` y `PROTOCOL_VERSION`. *Commit `d0999a6`.*
+6b. `ContentOrderGuard` + `ContentChanges`: todo cambio de contenido lleva su número de llegada y solo se aplica el más alto; `output.showContent`/`clearContent` pasan por la guarda sin cambiar su comportamiento. Pruebas de carrera con mutaciones. *Commit `ef9c6f2`.*
+6c. `Slide.image` (`SlideImage`: URL `file:///` + hasta 3 de precarga), `SlideOrigin.presentation`, `ContentValidator.ValidateImage`, `OutputState.schemaVersion` 5. *Commit `d5c0521`.*
+6d. Mensajes `presentation.list/get/getCapabilities/import/rerender/cancelImport/rename/delete/show/goto`, eventos `importProgress/importFinished/changed`, `output.reportContentFailure/contentFailed`; `PresentationSessionStore` (la sesión que hace de `goto` solo memoria); carriles (show lento, goto vivo, cancelImport prioridad); recolección al borrar que respeta lo que muestra la salida; huella v20 PROVISIONAL. *Commit `7caffe8`.*
+- **Diferido a las etapas siguientes (a propósito):** `settings.presentations` (lado largo por omisión persistente; hoy cada importación lo lleva en su mensaje), los campos de presentación en `PlaylistItemDto`/`PlaylistNewItemDto` (etapa 5, con el repositorio de listas) y todo el dibujo en la salida (etapa 4, punto 8). **La huella v20 sigue siendo provisional** hasta cerrar esos campos: v20 aún no se ha publicado, por eso puede cambiar.
+- `presentation.goto` no compara revisión: no toca la BD. La sesión se invalida al renombrar, borrar, importar/actualizar/volver a convertir y «Verificar biblioteca»; el siguiente `goto` responde `presentation.notLoaded`.
 
 **Etapa 4 — Mostrar.**
 7. `Slide.image`, `ContentValidator`, `OutputState.schemaVersion = 5`, **`ContentOrderGuard`** (con las pruebas 1–5 del §7.1), `presentation.show`/`goto` con la sesión y `output.reportContentFailure`/`contentFailed`. Pruebas de C#. *Commit.* (La guarda va en su propio commit anterior, para que la mutación sea clara.)
