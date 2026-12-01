@@ -35,6 +35,7 @@ internal static class PdfRoute
         Program.Emit(new WorkerEvent("pages", Total: total));
 
         var failed = 0;
+        var forcedFailures = ForcedFailures();
         for (var i = 0; i < total; i++)
         {
             var name = (i + 1).ToString("D3");
@@ -43,6 +44,7 @@ internal static class PdfRoute
             int w, h;
             try
             {
+                if (forcedFailures.Contains(i)) throw new InvalidOperationException("página fallida a propósito (solo pruebas)");
                 using var page = doc.GetPage((uint)i);
                 (w, h) = SlideImagePlanner.Plan(page.Size.Width, page.Size.Height, o.LongSide);   // Size viene en DIP de 96 ppp y ya con la rotación: solo importa la proporción
                 await RenderAsync(page, png, w, h, jpeg: false);
@@ -69,6 +71,13 @@ internal static class PdfRoute
         Program.Emit(new WorkerEvent("done", Slides: total, Hidden: 0));
         return Program.ExitOk;
     }
+
+    /// <summary>
+    /// Gancho SOLO de pruebas: <c>OAK_RENDERWORKER_TEST_FAIL_PAGES=2,5</c> hace fallar esas páginas (índice desde 0) como si el renderizador de Windows fallara a mitad de un PDF que sí cargó, algo que no se puede fabricar con un PDF
+    /// sintético. La aplicación nunca define esta variable.
+    /// </summary>
+    private static HashSet<int> ForcedFailures() =>
+        [.. (Environment.GetEnvironmentVariable("OAK_RENDERWORKER_TEST_FAIL_PAGES") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(s => int.TryParse(s, out var n) ? n : -1)];
 
     private static async Task RenderAsync(PdfPage page, string path, int w, int h, bool jpeg)
     {

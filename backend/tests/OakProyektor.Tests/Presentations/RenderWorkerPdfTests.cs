@@ -17,6 +17,35 @@ public sealed class RenderWorkerPdfTests : IDisposable
         WorkerHost.Execute("--pdf", pdf, Path.Combine(_dir, "out-" + Guid.NewGuid().ToString("N")[..6]), longSide, max, jpegOver, parent);
 
     [Fact]
+    public void A_page_that_fails_in_the_middle_becomes_a_gray_image_with_a_warning_and_the_rest_of_the_presentation_is_imported()
+    {
+        var run = WorkerHost.Execute("--pdf", Pdf("fail", TestPdf.Build(6, 960, 540)), Path.Combine(_dir, "out-fail"), failPages: "2");
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Null(run.Error);
+        Assert.Equal(6, run.Slides.Count);                                                            // la presentación no pierde ninguna posición
+        Assert.Equal(6, run.Done!.Slides);
+        var warning = Assert.Single(run.Events, e => e.Event == "warning");
+        Assert.Equal((ConversionErrorCodes.PageFailed, 2), (warning.Code, warning.Index!.Value));
+        var gray = run.Slides[2];
+        Assert.Equal((1920, 1080), (gray.Width!.Value, gray.Height!.Value));
+        var path = Path.Combine(run.OutDir, gray.File!);
+        Assert.True(TestPdf.IsPng(path)); Assert.Equal((1920, 1080), TestPdf.ImageSize(path));
+        Assert.True(File.Exists(Path.Combine(run.OutDir, gray.Thumb!)));                              // también tiene miniatura
+        Assert.All(run.Slides.Where(s => s.Index != 2), s => Assert.Equal((1920, 1080), (s.Width!.Value, s.Height!.Value)));
+    }
+
+    [Fact]
+    public void Too_many_failing_pages_abort_the_conversion_instead_of_producing_a_gray_presentation()
+    {
+        var run = WorkerHost.Execute("--pdf", Pdf("fail4", TestPdf.Build(6, 960, 540)), Path.Combine(_dir, "out-fail4"), failPages: "0,1,2,3");   // 4 de 6: más de 3 y más de la mitad
+
+        Assert.NotEqual(0, run.ExitCode);
+        Assert.Equal(ConversionErrorCodes.Corrupt, run.Error!.Code);
+        Assert.Null(run.Done);
+    }
+
+    [Fact]
     public void The_worker_exe_is_built_next_to_the_tests_and_bad_arguments_exit_with_64()
     {
         Assert.NotNull(WorkerHost.ExePath());

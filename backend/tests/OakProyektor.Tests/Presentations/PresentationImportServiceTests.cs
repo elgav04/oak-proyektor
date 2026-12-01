@@ -531,6 +531,37 @@ public sealed class PresentationImportServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Two_imports_started_at_once_one_from_powerpoint_and_one_from_pdf_never_run_at_the_same_time_because_of_the_library_gate()
+    {
+        // Dos servicios distintos (cada uno con su propio «ya hay una en curso»): lo ÚNICO que los separa es la puerta de la biblioteca compartida.
+        var release = new TaskCompletionSource();
+        var concurrent = 0; var maxConcurrent = 0;
+        _worker.Behavior = async (job, _) =>
+        {
+            var now = Interlocked.Increment(ref concurrent); lock (this) maxConcurrent = Math.Max(maxConcurrent, now);
+            try { await release.Task; return FakeRenderWorker.Slides(job, ["a"]); } finally { Interlocked.Decrement(ref concurrent); }
+        };
+        var sinkPdf = new RecordingSink();
+        using var powerPoint = NewService();
+        using var pdf = NewService(sink: sinkPdf);
+
+        powerPoint.Start("ppt", new PresentationImportRequest(Pptx("uno.pptx", "1")));
+        await WaitUntilAsync(() => _worker.Runs == 1);
+        var ex = Assert.Throws<MediaException>(() => pdf.Start("pdf", new PresentationImportRequest(Pdf("dos.pdf", "2"))));
+        Assert.Equal(MediaErrorCodes.ImportBusy, ex.Code);
+        Assert.False(pdf.IsRunning);                                                             // quien fue rechazado no se queda «en curso»
+        await Task.Delay(200);
+        Assert.Equal(1, _worker.Runs);                                                           // el segundo conversor nunca arrancó
+
+        release.SetResult();
+        await _sink.Finished.WaitAsync(TimeSpan.FromSeconds(20));
+        await WaitUntilAsync(() => !powerPoint.IsRunning);
+        pdf.Start("pdf2", new PresentationImportRequest(Pdf("dos.pdf", "2")));                   // al terminar la primera, la segunda sí puede
+        await sinkPdf.Finished.WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.Equal(1, maxConcurrent);
+    }
+
+    [Fact]
     public async Task The_log_carries_only_ids_counts_codes_and_the_powerpoint_version_never_a_title_a_file_name_or_a_path()
     {
         using var service = NewService();

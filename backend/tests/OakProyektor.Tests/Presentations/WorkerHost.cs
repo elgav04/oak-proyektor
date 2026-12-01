@@ -26,11 +26,12 @@ internal static class WorkerHost
         return null;
     }
 
-    public static Run Execute(string route, string input, string outDir, int longSide = 1920, int maxSlides = 100, long jpegOver = 3L * 1024 * 1024, int? parentPid = null, int timeoutSeconds = 60)
+    public static Run Execute(string route, string input, string outDir, int longSide = 1920, int maxSlides = 100, long jpegOver = 3L * 1024 * 1024, int? parentPid = null, int timeoutSeconds = 60, string? failPages = null)
     {
         var exe = ExePath() ?? throw new FileNotFoundException("El conversor no está construido (¿se compiló la solución?).");
         var psi = new ProcessStartInfo(exe) { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
         foreach (var a in new[] { route, input, outDir, "--long", longSide.ToString(), "--max-slides", maxSlides.ToString(), "--jpeg-over", jpegOver.ToString() }) psi.ArgumentList.Add(a);
+        if (failPages is not null) psi.Environment["OAK_RENDERWORKER_TEST_FAIL_PAGES"] = failPages;
         if (parentPid is { } p) { psi.ArgumentList.Add("--parent"); psi.ArgumentList.Add(p.ToString()); }
         using var process = Process.Start(psi)!;
         var raw = new List<string>();
