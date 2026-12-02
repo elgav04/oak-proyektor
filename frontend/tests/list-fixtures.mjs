@@ -25,6 +25,8 @@ export function createListBackend(options = {}) {
   let nextListId = 1;
   let nextItemId = 1;
   const commands = [];
+  /** Los show/goto de presentación que el backend real habría rechazado por su origen (tipo o posición que no es la de la diapositiva pedida). */
+  const rejectedOrigins = [];
   const queries = [];
   let deliver = () => {};
   let seq = 1;
@@ -256,6 +258,9 @@ export function createListBackend(options = {}) {
       case "presentation.show": case "presentation.goto": {
         const p = cmd.payload;
         const pres = presentations.get(p.presentationId);
+        // La MISMA regla que `PresentationHandlers.ValidateTarget` del backend real: un origen debe ser de tipo «presentation» y con la posición de la diapositiva pedida.
+        if (p.origin && (p.origin.itemType !== "presentation" || p.origin.position !== p.index)) rejectedOrigins.push({ type: cmd.type, index: p.index, origin: p.origin });
+        if (p.origin && (p.origin.itemType !== "presentation" || p.origin.position !== p.index)) return event("command.failed", { commandId: cmd.id, commandType: cmd.type, error: { code: "presentation.invalidRequest", message: "El origen de una diapositiva debe ser de tipo «presentation» y con su misma posición." } });
         if (cmd.type === "presentation.goto" && state.presSession !== p.presentationId) return event("command.failed", { commandId: cmd.id, commandType: cmd.type, error: { code: "presentation.notLoaded", message: "La presentación no está abierta en la salida: ábrela de nuevo." } });
         if (!pres) return event("command.failed", { commandId: cmd.id, commandType: cmd.type, error: { code: "presentation.notFound", message: "La presentación ya no existe." } });
         if (cmd.type === "presentation.show") state.presSession = p.presentationId;
@@ -301,6 +306,7 @@ export function createListBackend(options = {}) {
     sent: (type) => commands.filter((c) => c.type === type),
     shows: () => commands.filter((c) => c.type === "output.showContent"),
     presentationShows: () => commands.filter((c) => c.type === "presentation.show"),
+    rejectedOrigins: () => rejectedOrigins,
     presentationGotos: () => commands.filter((c) => c.type === "presentation.goto"),
     confirm,
     /** El estado de salida que vería el panel (el último confirmado). */

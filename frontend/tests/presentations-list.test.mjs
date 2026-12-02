@@ -122,6 +122,139 @@ test("el control remoto (clicker) llega al final de una presentación de la list
   m.controller.dispose(); m.presentations.dispose();
 });
 
+// ───────────── Origen de una diapositiva dentro de una LISTA (bug de la prueba de escritorio, 2026-12-02) ─────────────
+// El backend rechaza un show/goto cuyo origen no sea «presentation» con la MISMA posición que la diapositiva pedida (`PresentationHandlers.ValidateTarget`); el backend falso aplica la misma regla.
+// Antes, el control remoto (clicker) mandaba el origen del ancla CON LA POSICIÓN DE LA DIAPOSITIVA ANTERIOR.
+
+const validOrigins = (b) => b.presentationGotos().concat(b.presentationShows()).every((c) => !c.payload.origin || (c.payload.origin.itemType === "presentation" && c.payload.origin.position === c.payload.index));
+
+test("clicker sobre un elemento de la lista: siguiente, anterior, Inicio y Fin mandan un origen de ESA diapositiva (nunca rechazado) y el activo sigue derivándose del estado confirmado", async () => {
+  const m = await make();
+  go(m, 1);
+  await until(() => liveIndex(m.b) === 0);
+  assert.equal(await m.presentations.clicker("next"), "moved"); await until(() => liveIndex(m.b) === 1);
+  assert.equal(await m.presentations.clicker("next"), "moved"); await until(() => liveIndex(m.b) === 3, 1500);   // salta la 2 (sin imagen)
+  assert.equal(await m.presentations.clicker("prev"), "moved"); await until(() => liveIndex(m.b) === 1, 1500);
+  assert.equal(await m.presentations.clicker("last"), "moved"); await until(() => liveIndex(m.b) === 5);
+  assert.equal(await m.presentations.clicker("first"), "moved"); await until(() => liveIndex(m.b) === 0);
+  assert.deepEqual(m.b.rejectedOrigins(), [], "ningún goto con un origen que el backend rechazaría");
+  assert.ok(validOrigins(m.b));
+  const slide = m.b.output().state.content.slide;
+  assert.deepEqual(slide.origin, { playlistId: m.list.id, itemId: 2, itemType: "presentation", position: 0 }, "el origen que confirma el backend es el de la diapositiva en pantalla");
+  const active = activeFromOutput(m.b.output(), m.controller.store.getState().list);
+  assert.deepEqual([active.itemId, active.position], [2, 0]);
+  m.controller.dispose(); m.presentations.dispose();
+});
+
+test("una ráfaga del clicker sobre un elemento de la lista (varias pulsaciones sin esperar el eco) tampoco manda orígenes con la posición vieja", async () => {
+  const m = await make();
+  go(m, 4);
+  await until(() => liveIndex(m.b) === 0);
+  void m.presentations.clicker("next"); void m.presentations.clicker("next");
+  await until(() => liveIndex(m.b) === 2, 1500);
+  assert.deepEqual(m.b.rejectedOrigins(), []);
+  assert.equal(m.b.output().state.content.slide.origin.position, 2);
+  m.controller.dispose(); m.presentations.dispose();
+});
+
+test("flechas de la lista y tira de miniaturas de la fila activa: orígenes válidos en cada diapositiva", async () => {
+  const m = await make();
+  go(m, 1);
+  await until(() => liveIndex(m.b) === 0);
+  m.controller.nextSlide(); await until(() => liveIndex(m.b) === 1);
+  m.controller.nextSlide(); await until(() => liveIndex(m.b) === 3, 1500);
+  m.controller.prevSlide(); await until(() => liveIndex(m.b) === 1, 1500);
+  m.controller.projectSlide(2, 4);                                                       // clic en una miniatura de la tira (elemento 2)
+  await until(() => liveIndex(m.b) === 4);
+  assert.deepEqual(m.b.rejectedOrigins(), []);
+  assert.deepEqual(m.b.output().state.content.slide.origin, { playlistId: m.list.id, itemId: 2, itemType: "presentation", position: 4 });
+  m.controller.dispose(); m.presentations.dispose();
+});
+
+test("«Seguir al terminar» en la última diapositiva: con el clicker y con la flecha de la lista, FIN y siguiente elemento siguen funcionando (y sin orígenes rechazados)", async () => {
+  const m = await make({ onItemEnd: "next" });
+  m.b.state.playlistSettings = { onItemEnd: "next" };
+  await m.controller.reload();
+  go(m, 1);
+  await until(() => liveIndex(m.b) === 0);
+  assert.equal(await m.presentations.clicker("last"), "moved"); await until(() => liveIndex(m.b) === 5);
+  assert.equal(await m.presentations.clicker("next"), "end");                            // el clicker llega al final del elemento
+  await until(() => m.b.shows().length === 1);                                           // y pasa a la canción B (la presentación «Rota» no se proyecta)
+  assert.equal(m.b.output().state.content.slide.origin.itemId, 4);
+  assert.deepEqual(m.b.rejectedOrigins(), []);
+  m.controller.dispose(); m.presentations.dispose();
+
+  const c = await make();                                                                // por omisión: FIN con la flecha de la lista
+  go(c, 4);
+  await until(() => liveIndex(c.b) === 0);
+  assert.equal(await c.presentations.clicker("last"), "moved"); await until(() => liveIndex(c.b) === 2);
+  c.controller.nextSlide();
+  await until(() => c.controller.store.getState().atEnd === true);
+  assert.equal(liveIndex(c.b), 2);
+  assert.deepEqual(c.b.rejectedOrigins(), []);
+  c.controller.dispose(); c.presentations.dispose();
+});
+
+test("show desde la lista y desde la pestaña «Presentaciones» producen, en las mismas condiciones, un goto válido: con origen de la lista y con origen nulo", async () => {
+  for (const origin of [null, { playlistId: 1, itemId: 2, itemType: "presentation", position: 1 }]) {
+    const m = await make();
+    m.presentations.showSlide(5, 1, origin, true);
+    await until(() => liveIndex(m.b) === 1);
+    assert.equal(await m.presentations.clicker("next"), "moved");
+    await until(() => liveIndex(m.b) === 3, 1500);                                       // la 2 no tiene imagen
+    assert.equal(await m.presentations.clicker("prev"), "moved");
+    await until(() => liveIndex(m.b) === 1, 1500);
+    assert.deepEqual(m.b.rejectedOrigins(), [], origin ? "desde la lista" : "desde la pestaña");
+    const sent = m.b.presentationGotos();
+    assert.ok(sent.length >= 2);
+    for (const g of sent) assert.deepEqual(g.payload.origin === null ? null : g.payload.origin.position, origin === null ? null : g.payload.index);
+    assert.ok(validOrigins(m.b));
+    m.presentations.dispose(); m.controller.dispose();
+  }
+});
+
+test("recargar el panel con la presentación en pantalla: el panel nuevo deriva todo del estado confirmado y su primer clicker manda un origen válido", async () => {
+  const m = await make();
+  go(m, 1);
+  await until(() => liveIndex(m.b) === 0);
+  m.controller.nextSlide(); await until(() => liveIndex(m.b) === 1);
+  m.controller.dispose(); m.presentations.dispose();                                     // «recargar»: controladores nuevos sobre el MISMO backend (sin sesión en el panel)
+  const presentations = createPresentationsController({ api: m.b.client, getOutput: () => m.b.output(), sendIntervalMs: 20, showEchoMs: 300, inflightMs: 600, refreshDelayMs: 5 });
+  const controller = createListController({ api: m.b.client, getOutput: () => m.b.output(), createFit: fakeFit, sendIntervalMs: 20, prefetchDelayMs: 10, today: () => "2026-11-29", storage: null, inflightMs: 600, presentations });
+  await controller.init(); presentations.init();
+  await until(() => presentations.store.getState().loaded);
+  assert.equal(await presentations.clicker("next"), "moved");
+  await until(() => liveIndex(m.b) === 3, 1500);
+  controller.nextSlide();
+  await until(() => liveIndex(m.b) === 4 || liveIndex(m.b) === 5, 1500);
+  assert.deepEqual(m.b.rejectedOrigins(), []);
+  const origin = m.b.output().state.content.slide.origin;
+  assert.deepEqual([origin.itemId, origin.position], [2, liveIndex(m.b)]);
+  controller.dispose(); presentations.dispose();
+});
+
+test("la MISMA presentación dos veces en la lista: cada fila navega con SU origen (itemId propio) y el activo no se confunde", async () => {
+  const b = createListBackend({});
+  b.addPresentation(5, "Culto sintético", [false, false, false, false]);
+  const list = b.addList({ name: "Domingo", date: "2026-11-29", items: [{ presentation: 5 }, { presentation: 5 }] });
+  const presentations = createPresentationsController({ api: b.client, getOutput: () => b.output(), sendIntervalMs: 20, showEchoMs: 300, inflightMs: 600, refreshDelayMs: 5 });
+  const controller = createListController({ api: b.client, getOutput: () => b.output(), createFit: fakeFit, sendIntervalMs: 20, prefetchDelayMs: 10, today: () => "2026-11-29", storage: null, inflightMs: 600, presentations });
+  await controller.init(); presentations.init();
+  await until(() => presentations.store.getState().loaded);
+  go({ controller }, 1);
+  await until(() => liveIndex(b) === 0);
+  assert.equal(b.output().state.content.slide.origin.itemId, 2);
+  assert.equal(await presentations.clicker("next"), "moved"); await until(() => liveIndex(b) === 1);
+  controller.nextSlide(); await until(() => liveIndex(b) === 2);
+  assert.deepEqual(b.rejectedOrigins(), []);
+  const origin = b.output().state.content.slide.origin;
+  assert.deepEqual([origin.itemId, origin.position], [2, 2], "sigue siendo la segunda fila");
+  const active = activeFromOutput(b.output(), controller.store.getState().list);
+  assert.deepEqual([active.itemId, active.position], [2, 2]);
+  controller.dispose(); presentations.dispose();
+  assert.ok(list);
+});
+
 test("una presentación sin ninguna imagen no se proyecta: Ctrl+→ la salta con aviso, activarla explica por qué y no manda nada", async () => {
   const m = await make();
   const items = m.controller.store.getState().list.items;

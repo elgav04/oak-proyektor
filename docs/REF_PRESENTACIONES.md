@@ -44,6 +44,8 @@ Errores esperados (`presentation.*`, `PresentationErrorCodes`): `notFound`, `con
 
 **Control remoto (clicker)**: Av Pág / → = siguiente; Re Pág / ← = anterior; Inicio / Fin = primera / última diapositiva (Intro no se usa). Valen desde CUALQUIER pestaña mientras la presentación SE VE (EN VIVO). Se escuchan en la fase de captura y se detiene la pulsación para que la pestaña abierta no la atienda también. Con Ctrl, Alt o Mayús no se interpreta nada (Ctrl+→ sigue siendo «elemento siguiente» de la lista), ni con el foco en un cuadro de texto. Con Texto limpio, Negro, Logo o la salida en pausa (o cerrada) las teclas vuelven a ser de cada pestaña. Choca a propósito con → / Av Pág de la Biblia, Canciones y Lista: mientras hay una presentación visible, mandan ellas. **Solo funcionan con el foco en el panel** (R11: no hay atajo global para pasar diapositivas). **Esc** quita lo proyectado (`output.clearContent`). Los globales (Ctrl+Alt+Shift+M/B/C/L/R/A/S) no cambian.
 
+**Origen de cada diapositiva**: el backend rechaza `show`/`goto` cuyo origen no sea `presentation` con la MISMA posición que la diapositiva pedida (protege de orígenes cruzados; no se relaja). Por eso `request()` del controlador del panel fija `origin.position = index` en un único punto: el clicker y Inicio/Fin parten del origen de la diapositiva ANTERIOR (el ancla) y mandaban su posición vieja (bug de la prueba de escritorio del 2026-12-02: solo fallaba con una presentación proyectada desde una LISTA, no desde la pestaña, donde el origen es nulo). El backend falso de las pruebas de JS aplica la misma regla.
+
 Ráfagas: el último pedido gana (envío agrupado cada 60 ms; un `show` en vuelo no manda `goto` hasta su eco; un `show` sin eco no se repite solo).
 
 ## Protecciones de la interfaz

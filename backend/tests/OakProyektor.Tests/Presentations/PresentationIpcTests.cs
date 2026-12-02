@@ -204,6 +204,55 @@ public sealed class PresentationIpcTests : IDisposable
         Assert.Equal(PresentationErrorCodes.NotFound, (await Fails(() => Run(Show(), Cmd(IpcTypes.PresentationShow, new PresentationShowPayload(77, 0, null, null))))).Code);
     }
 
+    // Bug de la prueba de escritorio (2026-12-02): el panel mandaba en cada goto el origen de la diapositiva ANTERIOR. La validación del backend es correcta (protege de orígenes cruzados) y se queda como está:
+    // estas pruebas la fijan (un origen con la posición vieja se rechaza SIN proyectar nada) y comprueban que el origen correcto, desde una lista o sin lista, se acepta en cada diapositiva.
+
+    [Fact]
+    public async Task Goto_with_the_origin_of_a_list_item_accepts_the_origin_of_the_requested_slide_and_the_state_keeps_it()
+    {
+        Seed(1, "Culto", 5);
+        await Run(Show(), Cmd(IpcTypes.PresentationShow, new PresentationShowPayload(1, 0, new SlideOrigin(3, 4, SlideOrigin.Presentation, 0), null)));
+        foreach (var i in new[] { 1, 2, 4, 3, 0 })
+        {
+            var origin = new SlideOrigin(3, 4, SlideOrigin.Presentation, i);
+            await Run(Goto(), Cmd(IpcTypes.PresentationGoto, new PresentationGotoPayload(1, i, origin, null)));
+            Assert.Equal((origin, i), (_output.Images[^1].Origin, _output.Images[^1].Image.Index));
+        }
+        Assert.Equal(6, _output.Images.Count);
+    }
+
+    [Theory]
+    [InlineData(1, 0)]       // la posición de la diapositiva ANTERIOR (el bug: el clicker reutilizaba el origen del ancla)
+    [InlineData(1, 3)]       // cualquier otra posición
+    public async Task Goto_with_an_origin_whose_position_is_not_the_requested_slide_is_rejected_and_projects_nothing(int index, int originPosition)
+    {
+        Seed(1, "Culto", 5);
+        await Run(Show(), Cmd(IpcTypes.PresentationShow, new PresentationShowPayload(1, 0, new SlideOrigin(3, 4, SlideOrigin.Presentation, 0), null)));
+        var before = _output.Images.Count;
+        var ex = await Fails(() => Run(Goto(), Cmd(IpcTypes.PresentationGoto, new PresentationGotoPayload(1, index, new SlideOrigin(3, 4, SlideOrigin.Presentation, originPosition), null))));
+        Assert.Equal(PresentationErrorCodes.InvalidRequest, ex.Code);
+        Assert.Equal("El origen de una diapositiva debe ser de tipo «presentation» y con su misma posición.", ex.Message);
+        var cross = await Fails(() => Run(Goto(), Cmd(IpcTypes.PresentationGoto, new PresentationGotoPayload(1, 2, new SlideOrigin(3, 4, "song", 2), null))));   // origen cruzado de otro tipo
+        Assert.Equal(PresentationErrorCodes.InvalidRequest, cross.Code);
+        Assert.Equal(before, _output.Images.Count);
+    }
+
+    [Fact]
+    public async Task Show_from_a_list_and_from_the_presentations_tab_both_allow_a_valid_goto_under_the_same_conditions()
+    {
+        foreach (var fromList in new[] { true, false })
+        {
+            _output.Images.Clear(); _sessions.Invalidate();
+            Seed(1, "Culto", 4);
+            SlideOrigin? At(int i) => fromList ? new SlideOrigin(3, 4, SlideOrigin.Presentation, i) : null;
+            await Run(Show(), Cmd(IpcTypes.PresentationShow, new PresentationShowPayload(1, 1, At(1), null)));
+            await Run(Goto(), Cmd(IpcTypes.PresentationGoto, new PresentationGotoPayload(1, 2, At(2), null)));
+            await Run(Goto(), Cmd(IpcTypes.PresentationGoto, new PresentationGotoPayload(1, 0, At(0), null)));
+            Assert.Equal([1, 2, 0], _output.Images.Select(i => i.Image.Index));
+            Assert.All(_output.Images.Select((img, n) => (img, n)), p => Assert.Equal(fromList ? new SlideOrigin(3, 4, SlideOrigin.Presentation, p.img.Image.Index) : null, p.img.Origin));
+        }
+    }
+
     // ───────────── tamaño de las imágenes ─────────────
 
     private (PresentationImportHandler Import, PresentationRerenderHandler Rerender, FakeRenderWorker Worker) Importers()

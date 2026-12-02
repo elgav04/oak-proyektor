@@ -238,7 +238,10 @@ export function createPresentationsController(options: PresentationsControllerOp
   }
 
   const request = (presentationId: number, index: number, origin: SlideOrigin | null, immediate: boolean): void => {
-    wanted = { presentationId, index, origin, at: clock.now() };
+    // El origen identifica ESTA diapositiva: el backend rechaza uno cuya posición no sea la pedida (protege de orígenes cruzados, no se relaja). Quien navega (clicker, Inicio/Fin) parte del origen de la diapositiva
+    // ANTERIOR (el ancla): se conservan la lista y el elemento y se pone la posición del destino. Un origen de otro tipo se deja tal cual: el backend lo rechaza.
+    const fixed: SlideOrigin | null = origin && origin.itemType === "presentation" ? { ...origin, position: index } : origin;
+    wanted = { presentationId, index, origin: fixed, at: clock.now() };
     dispatchWanted(immediate);
   };
 
