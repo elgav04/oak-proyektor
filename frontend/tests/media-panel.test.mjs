@@ -61,7 +61,8 @@ test("el verificador comprueba de UNO EN UNO, reporta lo pendiente y manda la mi
   const runner = createFakeRunner();
   const v = verifierLib.createMediaVerifier({ api: { send: (t, p) => { sent.push([t, p]); return "id"; } }, run: runner.run, gapMs: 1 });
   v.enqueue([item(1), item(2), item(3, { status: "ok", thumbnailUrl: "file:///t.jpg" }), item(4, { status: "ok" }), item(5, { kind: "audio" })]);
-  await sleep(120);
+  // Hasta que el verificador termine (no un tiempo fijo: con la máquina cargada 120 ms no bastaban y la prueba fallaba de vez en cuando, 2026-12-02).
+  for (let waited = 0; waited < 5000 && (v.pending() > 0 || v.current() !== null || runner.calls.length < 4); waited += 10) await sleep(10);
 
   assert.deepEqual(runner.calls.map((c) => [c.id, c.wantThumbnail]), [[1, true], [2, true], [4, true], [5, false]], "el 3 ya está listo y con miniatura: no se toca; el audio no pide miniatura");
   assert.equal(runner.maxActive(), 1, "nunca dos comprobaciones a la vez");

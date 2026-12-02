@@ -13,6 +13,7 @@ param(
     [int]$StepMs = 60,
     [int]$TransitionMs = 0,   # 0 = corte; 200 = el fundido por defecto (la proyeccion real)
     [switch]$SkipDialog,
+    [switch]$SkipPrc,    # omite las N navegaciones (PR-C): para repetir solo el caso de la lista
     [switch]$KeepData
 )
 
@@ -23,6 +24,16 @@ if (-not $protoV) { throw 'No se pudo leer PROTOCOL_VERSION de frontend\src\ipc\
 $exe = Get-ChildItem (Join-Path $root "backend\src\OakProyektor.App\bin\Debug") -Recurse -Filter OakProyektor.App.exe | Select-Object -First 1
 if (-not $exe) { throw "Compila en Debug primero (npm run build en frontend/ y dotnet build)." }
 if (Get-Process POWERPNT -ErrorAction SilentlyContinue) { throw "Hay un POWERPNT abierto: esta prueba no empieza con PowerPoint en marcha (no toca procesos ajenos)." }
+
+# El panel que sirve la app sale de frontend\dist COPIADO a wwwroot en `dotnet build`. Un dist o un wwwroot viejos hacen que se pruebe (o se use) un panel sin los ultimos arreglos: el 2026-12-02 la app
+# real seguia mostrando un error ya corregido porque nadie reconstruyo dist (en Debug, CheckFrontendBuild solo AVISA). Aqui es un error: el orden es `npm run build` en frontend/ y DESPUES `dotnet build`.
+$distIndex = Join-Path $root "frontend\dist\index.html"
+if (-not (Test-Path $distIndex)) { throw "Falta frontend\dist: ejecuta npm run build en frontend/ y despues dotnet build." }
+$srcNewest = (Get-ChildItem (Join-Path $root "frontend\src") -Recurse -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime
+if ((Get-Item $distIndex).LastWriteTime -lt $srcNewest) { throw "frontend\dist es MAS VIEJO que las fuentes del frontend: ejecuta npm run build en frontend/ y despues dotnet build." }
+$distJs = Get-ChildItem (Join-Path $root "frontend\dist\assets") -Filter "index-*.js" | Select-Object -First 1
+$wwwJs = Join-Path $exe.DirectoryName ("wwwroot\assets\" + $distJs.Name)
+if (-not (Test-Path $wwwJs)) { throw "La app (bin\Debug\...\wwwroot) no tiene el panel actual ($($distJs.Name)): ejecuta dotnet build despues de npm run build." }
 
 $data = Join-Path $env:TEMP ("oak-pres-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory $data | Out-Null
@@ -239,6 +250,7 @@ try {
     Check (($detail.slides | Where-Object { -not $_.thumbnailUrl }).Count -eq 0) "todas tienen miniatura"
 
     # ───────── PR-C: N navegaciones ─────────
+    if (-not $SkipPrc) {
     Write-Host "== PR-C: $Navigations navegaciones seguidas (cada $StepMs ms) =="
     Send-Command $cws "presentation.show" @{ presentationId = $pid_; index = 0; origin = $null; transitionMs = $null }
     Start-Sleep -Seconds 3
@@ -298,6 +310,100 @@ try {
     if ($samples.Count -ge 3) { Check (($samples[-1].mem.renderer - $samples[0].mem.renderer) -le 20) "sin tendencia al alza entre la primera y la ultima muestra" }
     $st = Query $cws "output.getState" @{}
     Check ($st.state.content -and $st.state.content.slide.image) "el estado de la salida lleva la imagen de la diapositiva"
+    }
+
+    # ───────── Lista de culto con la presentacion: navegacion por cada via, con la INTERFAZ REAL del panel y teclas de confianza ─────────
+    # Regresion del 2026-12-02: el panel mandaba en cada presentation.goto el origen de la diapositiva ANTERIOR (position distinta del indice pedido) y el backend lo rechazaba
+    # («El origen de una diapositiva debe ser de tipo «presentation» y con su misma posicion»). Aqui se registra, SOLO con ids y numeros (nada de titulos ni rutas), lo que el panel envia en cada
+    # show/goto y lo que el backend exige (itemType = presentation y position = indice pedido), y se cuentan los command.failed de presentation.* que llegan al panel.
+    Write-Host "== Lista con la presentacion: navegacion por cada via (panel real) =="
+    [void](Eval $cws @'
+(() => {
+  if (window.__nav) return true;
+  window.__nav = { sent: [], failed: [] };
+  const original = window.external.sendMessage.bind(window.external);
+  window.external.sendMessage = (raw) => {
+    try {
+      const m = JSON.parse(raw);
+      if (m.type === "presentation.goto" || m.type === "presentation.show") {
+        const o = m.payload.origin;
+        window.__nav.sent.push({ type: m.type, index: m.payload.index, presentationId: m.payload.presentationId, origin: o ? { playlistId: o.playlistId, itemId: o.itemId, itemType: o.itemType, position: o.position } : null });
+      }
+    } catch { /* ignorar */ }
+    return original(raw);
+  };
+  window.external.receiveMessage((raw) => {
+    try { const m = JSON.parse(raw); if (m.type === "command.failed" && String(m.payload.commandType).startsWith("presentation.")) window.__nav.failed.push({ commandType: m.payload.commandType, code: m.payload.error.code }); } catch { /* ignorar */ }
+  });
+  return true;
+})()
+'@)
+    $planId = Send-CommandId $cws "playlist.create" @{ name = "Domingo sintetico"; serviceDate = (Get-Date -Format "yyyy-MM-dd"); notes = $null }
+    $planDone = Wait-Event $cws "playlist.changed" $planId 15000
+    Check ($null -ne $planDone) "playlist.create responde con playlist.changed"
+    $listId = $planDone.playlistId
+    foreach ($n in 1..2) {
+        $addId = Send-CommandId $cws "playlist.addItem" @{ playlistId = $listId; position = $null; item = @{ itemType = "presentation"; presentationId = $pid_; songId = $null; bookNumber = $null; chapter = $null; verseStart = $null; verseEnd = $null; bibleAbbreviation = $null; title = $null; note = $null; clearOnActivate = $false } }
+        $added = Wait-Event $cws "playlist.changed" $addId 15000
+        Check ($null -ne $added) "playlist.addItem #$n (presentacion) responde"
+    }
+    $tab = Eval $cws "(() => { const b = [...document.querySelectorAll('nav button')].find((x) => /^Lista/.test(x.textContent)); if (!b) return false; b.click(); return true; })()"
+    Check ([bool]$tab) "existe la pestana Lista"
+    $rowsJs = "document.querySelectorAll('[data-testid=`"items`"] [role=`"option`"]').length"
+    $deadline = (Get-Date).AddSeconds(10); while ((Get-Date) -lt $deadline -and [int](Eval $cws $rowsJs) -lt 2) { Start-Sleep -Milliseconds 200 }
+    Check ([int](Eval $cws $rowsJs) -eq 2) "la lista muestra los 2 elementos de presentacion"
+
+    $KEYS = @{
+        Enter = @{ key = "Enter"; code = "Enter"; vk = 13 }; Right = @{ key = "ArrowRight"; code = "ArrowRight"; vk = 39 }; Left = @{ key = "ArrowLeft"; code = "ArrowLeft"; vk = 37 }
+        PageDown = @{ key = "PageDown"; code = "PageDown"; vk = 34 }; PageUp = @{ key = "PageUp"; code = "PageUp"; vk = 33 }; End = @{ key = "End"; code = "End"; vk = 35 }; Home = @{ key = "Home"; code = "Home"; vk = 36 }
+    }
+    function Press($ws, [string]$name) {
+        $k = $KEYS[$name]
+        [void](Invoke-Cdp $ws "Input.dispatchKeyEvent" @{ type = "rawKeyDown"; key = $k.key; code = $k.code; windowsVirtualKeyCode = $k.vk; modifiers = 0 })
+        [void](Invoke-Cdp $ws "Input.dispatchKeyEvent" @{ type = "keyUp"; key = $k.key; code = $k.code; windowsVirtualKeyCode = $k.vk; modifiers = 0 })
+        Start-Sleep -Milliseconds 450   # el envio del panel se agrupa cada 60 ms; el backend contesta enseguida
+    }
+    $slideNow = { $s = (Query $cws "output.getState" @{}).state.content.slide; if ($s -and $s.image) { [pscustomobject]@{ index = $s.image.index; itemId = $s.origin.itemId; position = $s.origin.position; itemType = $s.origin.itemType } } else { $null } }
+    $nav = @(
+        @{ via = "Enter (activar el elemento)"; key = "Enter" }
+        @{ via = "flecha derecha"; key = "Right" }
+        @{ via = "flecha derecha"; key = "Right" }
+        @{ via = "flecha izquierda"; key = "Left" }
+        @{ via = "clicker Av Pag"; key = "PageDown" }
+        @{ via = "clicker Av Pag"; key = "PageDown" }
+        @{ via = "clicker Re Pag"; key = "PageUp" }
+        @{ via = "Fin"; key = "End" }
+        @{ via = "Inicio"; key = "Home" }
+    )
+    foreach ($step in $nav) {
+        $before = [int](Eval $cws "window.__nav.sent.length")
+        Press $cws $step.key
+        $after = [int](Eval $cws "window.__nav.sent.length")
+        $shown = & $slideNow
+        Write-Host ("  {0,-30} mensajes enviados: {1}; en pantalla: indice {2}, origen item {3} posicion {4}" -f $step.via, ($after - $before), $shown.index, $shown.itemId, $shown.position)
+    }
+    # La tira de miniaturas de la fila activa: clic en una diapositiva concreta.
+    foreach ($target in 4, 1, 3) {
+        $before = [int](Eval $cws "window.__nav.sent.length")
+        $clicked = Eval $cws "(() => { const strip = document.querySelector('[data-testid=`"presentation-strip`"]'); if (!strip) return false; const t = strip.querySelectorAll('li')[$target]; if (!t) return false; t.click(); return true; })()"
+        Start-Sleep -Milliseconds 450
+        $after = [int](Eval $cws "window.__nav.sent.length"); $shown = & $slideNow
+        Write-Host ("  {0,-30} clic: {1}; mensajes enviados: {2}; en pantalla: indice {3}, origen posicion {4}" -f "miniatura $target de la tira", $clicked, ($after - $before), $shown.index, $shown.position)
+    }
+    $log = (Eval $cws "JSON.stringify(window.__nav)") | ConvertFrom-Json
+    Write-Host "  -- Lo que el panel envio (solo ids y numeros) y lo que el backend exige --"
+    $badOrigins = 0
+    foreach ($m in $log.sent) {
+        $o = $m.origin
+        $ok = ($null -eq $o) -or ($o.itemType -eq "presentation" -and $o.position -eq $m.index)
+        if (-not $ok) { $badOrigins++ }
+        $originText = if ($o) { "lista $($o.playlistId) item $($o.itemId) tipo $($o.itemType) pos $($o.position)" } else { "sin origen" }
+        Write-Host ("    {0,-18} presentacion {1} indice {2,2} | origen: {3} | backend exige tipo presentation y pos {2} -> {4}" -f $m.type, $m.presentationId, $m.index, $originText, $(if ($ok) { "valido" } else { "RECHAZARIA" }))
+    }
+    Check ($log.sent.Count -ge 10) "el panel envio show/goto por cada via ($($log.sent.Count) mensajes)"
+    Check ($badOrigins -eq 0) "ningun show/goto lleva un origen que el backend rechazaria ($badOrigins)"
+    Check (@($log.failed).Count -eq 0) "el panel no recibio ningun command.failed de presentation.* ($(@($log.failed).Count): $((@($log.failed) | ForEach-Object { $_.code }) -join ', '))"
+    $result.listNavigation = @{ sent = @($log.sent).Count; rejectedOrigins = $badOrigins; failed = @($log.failed).Count }
 
     # ───────── Fin: sin procesos sobrantes y registro limpio ─────────
     Write-Host "== Higiene =="
