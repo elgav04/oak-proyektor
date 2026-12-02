@@ -283,8 +283,21 @@ public sealed class RenderWorkerSupervisorTests : IDisposable
         Assert.Equal(ConversionErrorCodes.WorkerUnavailable, (await damaged.RunAsync(Job(RenderRoute.Pdf), null, default)).ErrorCode);
 
         var foreign = Path.Combine(Environment.SystemDirectory, "hostname.exe");                        // un ejecutable que existe pero no es nuestro conversor: no dice «done»
-        var wrong = new RenderWorkerSupervisor(new ProcessWorkerLauncher(foreign), _control, () => File.Exists(foreign), _log, Fast);
+        // OJO con los tiempos: un proceso REAL tarda en cargarse (antivirus, disco, carga del equipo). Con el arranque de 400 ms de `Fast` esta prueba daba `convertStalled` de vez en cuando (1 de ~6 ejecuciones completas,
+        // 2026-12-02). El hijo ajeno sale enseguida sin decir «done», así que un límite holgado no añade espera alguna: solo quita la carrera.
+        var roomy = Fast with { Timeouts = _ => new RenderTimeouts(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(60)) };
+        var wrong = new RenderWorkerSupervisor(new ProcessWorkerLauncher(foreign), _control, () => File.Exists(foreign), _log, roomy);
         Assert.Equal(ConversionErrorCodes.WorkerCrashed, (await wrong.RunAsync(Job(RenderRoute.Pdf), null, default)).ErrorCode);
+    }
+
+    [Fact]
+    public async Task A_silent_child_that_exits_later_than_the_startup_limit_is_stalled_and_with_a_roomy_limit_it_is_a_crash()
+    {
+        // Demuestra el mecanismo de la prueba anterior: lo único que cambia entre «convertStalled» y «workerCrashed» es si el hijo (mudo, sale con código 5 SIN decir «done») cabe en el límite de arranque.
+        FakeWorkerProcess SlowSilentExit() => new([(700, "esto no es el protocolo")], exitCode: 5);
+        Assert.Equal(ConversionErrorCodes.ConvertStalled, (await Supervisor(new FakeLauncher(_ => SlowSilentExit().Run())).RunAsync(Job(RenderRoute.Pdf), null, default)).ErrorCode);
+        var roomy = Fast with { Timeouts = _ => new RenderTimeouts(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(60)) };
+        Assert.Equal(ConversionErrorCodes.WorkerCrashed, (await Supervisor(new FakeLauncher(_ => SlowSilentExit().Run()), options: roomy).RunAsync(Job(RenderRoute.Pdf), null, default)).ErrorCode);
     }
 
     [Fact]

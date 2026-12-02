@@ -255,6 +255,47 @@ test("la MISMA presentación dos veces en la lista: cada fila navega con SU orig
   assert.ok(list);
 });
 
+test("playlist.duplicate sobre una lista con un elemento PRESENTATION: navegar en el duplicado y en el original manda orígenes válidos, cada uno con SU lista y SU itemId", async () => {
+  const m = await make();
+  m.b.client.send("playlist.duplicate", { id: m.list.id, name: "Copia del domingo", serviceDate: "2026-12-06" });
+  await until(() => m.b.sent("playlist.duplicate").length === 1);
+  await m.controller.reload();
+  await until(() => m.controller.store.getState().lists.length === 2);
+  const copyId = m.controller.store.getState().lists.find((l) => l.id !== m.list.id).id;
+
+  // La copia: elementos nuevos con otros ids.
+  await m.controller.openList(copyId);
+  const copyItems = m.controller.store.getState().list.items;
+  const copyItem = copyItems.find((i) => i.itemType === "presentation" && i.presentationId === 5);
+  assert.ok(copyItem && copyItem.id !== 2, "el elemento duplicado tiene otro itemId");
+  go(m, copyItems.indexOf(copyItem));
+  await until(() => liveIndex(m.b) === 0);
+  assert.deepEqual(m.b.output().state.content.slide.origin, { playlistId: copyId, itemId: copyItem.id, itemType: "presentation", position: 0 });
+  assert.equal(await m.presentations.clicker("next"), "moved"); await until(() => liveIndex(m.b) === 1);
+  m.controller.nextSlide(); await until(() => liveIndex(m.b) === 3, 1500);               // salta la 2 (sin imagen)
+  m.controller.projectSlide(copyItem.id, 5); await until(() => liveIndex(m.b) === 5);
+  assert.equal(await m.presentations.clicker("first"), "moved"); await until(() => liveIndex(m.b) === 0);
+  assert.deepEqual(m.b.output().state.content.slide.origin, { playlistId: copyId, itemId: copyItem.id, itemType: "presentation", position: 0 });
+  assert.deepEqual(activeFromOutput(m.b.output(), m.controller.store.getState().list).itemId, copyItem.id);
+
+  // El original sigue navegando con SUS ids.
+  await m.controller.openList(m.list.id);
+  go(m, 1);
+  await until(() => m.b.output().state.content.slide?.origin?.playlistId === m.list.id && liveIndex(m.b) === 0);
+  assert.equal(await m.presentations.clicker("next"), "moved"); await until(() => liveIndex(m.b) === 1);
+  m.controller.nextSlide(); await until(() => liveIndex(m.b) === 3, 1500);
+  assert.equal(await m.presentations.clicker("last"), "moved"); await until(() => liveIndex(m.b) === 5);
+  assert.deepEqual(m.b.output().state.content.slide.origin, { playlistId: m.list.id, itemId: 2, itemType: "presentation", position: 5 });
+
+  assert.deepEqual(m.b.rejectedOrigins(), [], "ningún show/goto con un origen que el backend rechazaría");
+  for (const c of m.b.presentationGotos().concat(m.b.presentationShows())) {
+    const o = c.payload.origin;
+    assert.ok(o && o.itemType === "presentation" && o.position === c.payload.index, "origen de ESA diapositiva");
+    assert.ok((o.playlistId === copyId && o.itemId === copyItem.id) || (o.playlistId === m.list.id && o.itemId === 2), "cada origen lleva el par lista/elemento de una sola de las dos listas");
+  }
+  m.controller.dispose(); m.presentations.dispose();
+});
+
 test("una presentación sin ninguna imagen no se proyecta: Ctrl+→ la salta con aviso, activarla explica por qué y no manda nada", async () => {
   const m = await make();
   const items = m.controller.store.getState().list.items;
