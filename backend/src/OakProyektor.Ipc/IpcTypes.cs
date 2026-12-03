@@ -28,6 +28,7 @@ public static class IpcTypes
     public const string SettingsSetAutoRestore = "settings.setAutoRestore";
     public const string SettingsSetDisplayLostPolicy = "settings.setDisplayLostPolicy";
     public const string SettingsSetPanelAlertOnOutput = "settings.setPanelAlertOnOutput";
+    public const string SettingsSetModeFade = "settings.setModeFade";
     public const string DisplayChanged = "display.changed";
     public const string OutputStateChanged = "output.stateChanged";
     public const string CommandFailed = "command.failed";
@@ -192,6 +193,7 @@ public static class IpcCatalog
         new(IpcTypes.SettingsSetAutoRestore, IpcKind.Command),
         new(IpcTypes.SettingsSetDisplayLostPolicy, IpcKind.Command),
         new(IpcTypes.SettingsSetPanelAlertOnOutput, IpcKind.Command),
+        new(IpcTypes.SettingsSetModeFade, IpcKind.Command),
         new(IpcTypes.DisplayList, IpcKind.Query),
         new(IpcTypes.DisplayList, IpcKind.Reply),
         new(IpcTypes.OutputGetState, IpcKind.Query),

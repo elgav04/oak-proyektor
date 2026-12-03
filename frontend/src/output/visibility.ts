@@ -1,6 +1,6 @@
 import type { MasterMode } from "@/ipc/protocol";
 
-/** Qué capas se ven en cada control maestro. Cambiar de modo es instantáneo: nunca espera a una transición. */
+/** Qué capas se ven en cada control maestro (el estado FINAL). Con los botones del panel el cambio se funde (v20, `modeFade.ts`); con atajos globales y emergencia es instantáneo. */
 export interface LayerVisibility {
   background: boolean;
   content: boolean;

@@ -15,7 +15,7 @@ internal sealed class FakeOutputController : IOutputController
     public List<long> Orders { get; } = [];
     public void Open(string? displayId, long order = 0) { Calls.Add($"open:{displayId ?? "auto"}"); Orders.Add(order); }
     public void Close() => Calls.Add("close");
-    public void SetMaster(MasterMode master) => Calls.Add($"master:{master}");
+    public void SetMaster(MasterMode master, bool fade = false) => Calls.Add(fade ? $"master:{master}:fade" : $"master:{master}");
     public List<BackgroundLayer> Backgrounds { get; } = [];
     public void SetBackground(BackgroundLayer background) { Calls.Add("background:" + background.Kind); Backgrounds.Add(background); }
     public void RetryBackground() => Calls.Add("retryBackground");

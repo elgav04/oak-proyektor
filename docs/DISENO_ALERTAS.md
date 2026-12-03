@@ -101,7 +101,7 @@ El estado de la alerta vive en `OutputState.Overlays.Alert` (sustituye a `Items`
 | **Logo** | Oculta | Igual. |
 | **Freeze** | **Sigue activa: la alerta NO se congela** | **Excepción propuesta a la definición de Freeze** (hay que aprobarla): Freeze existe para sostener lo que estaba pintado si algo va mal; si también congelara la alerta, mostrarla u OCULTARLA no tendría efecto (ni siquiera el atajo global) y un aviso quedaría clavado en pantalla. Implementación: en `nextView`, al congelar, `shown = { ...prev.shown, overlays: snap.state.overlays }`; texto, slide y fondo siguen congelados. Se actualizan `OutputState.cs`, `freeze.ts`, `visibility.ts` y CLAUDE.md. |
 
-Cambiar de modo sigue siendo instantáneo y nunca espera a nada (la alerta se oculta con `visibility`, no con una transición que bloquee).
+Cambiar de modo con un atajo global, la emergencia o la pausa de monitores sigue siendo instantáneo y nunca espera a nada (la alerta se oculta con `visibility`, sin transición). **Desde la v20 los BOTONES del panel funden entre modos** (por defecto 300 ms; Texto limpio y Logo ↔ Negro, 200 ms): la alerta funde su opacidad con Texto limpio y queda bajo la cortina con Negro o Logo, y se oculta al terminar el fundido (ver «Fundido entre modos» en CLAUDE.md). Freeze sigue sin congelarla.
 
 ### 3.5 Pausa de la salida
 

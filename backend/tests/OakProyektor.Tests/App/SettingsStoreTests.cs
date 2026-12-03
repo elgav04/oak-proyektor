@@ -127,6 +127,33 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.True(store.Loaded.IsCompleted);
     }
 
+    [Theory]
+    [InlineData(0, 0, false)]
+    [InlineData(750, 750, false)]
+    [InlineData(1000, 1000, false)]
+    [InlineData(5000, 300, true)]       // fuera de rango: vuelve a SU valor por defecto, con aviso, sin tirar el resto
+    [InlineData(-20, 300, true)]
+    public async Task The_mode_fade_setting_is_read_per_property_and_an_out_of_range_value_goes_back_to_300_with_a_warning(int stored, int expected, bool warns)
+    {
+        await WriteFileAsync($$"""{ "autoRestoreOutput": false, "modeFadeMs": {{stored}} }""");
+        var store = Create();
+        await store.LoadAsync(CancellationToken.None);
+
+        Assert.Equal(expected, store.Current.ModeFadeMs);
+        Assert.False(store.Current.AutoRestoreOutput);                                   // el resto del archivo se conserva
+        Assert.Equal(warns, store.Warnings.Any(w => w.Contains("cambios de modo", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task A_file_without_the_mode_fade_uses_300_ms()
+    {
+        await WriteFileAsync("""{ "autoRestoreOutput": true }""");
+        var store = Create();
+        await store.LoadAsync(CancellationToken.None);
+        Assert.Equal(300, store.Current.ModeFadeMs);
+        Assert.Empty(store.Warnings);
+    }
+
     [Fact]
     public async Task A_missing_file_has_no_warnings_and_marks_the_load_as_finished()
     {

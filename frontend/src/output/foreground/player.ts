@@ -1,4 +1,5 @@
 import type { ForegroundBackdrop, ForegroundPhase, ReportedPlayback } from "@/ipc/protocol";
+import { EASE_IN, EASE_OUT } from "../easing";
 
 /** Lo que el reproductor necesita del video en primer plano (primitivos: se compara por valor, no por la identidad del objeto del snapshot). */
 export interface ForegroundSpec {
@@ -33,9 +34,20 @@ export interface ForegroundPlayer {
    * `spec` nulo = no hay video en primer plano (el que hubiera sale con su fundido de salida). `visible` = el control maestro lo muestra (Live y Freeze); si es falso el video se oculta al
    * instante Y se pausa y silencia (el elemento sigue montado: conserva su posición). Con el MISMO id nunca se remonta ni reinicia el elemento.
    */
-  apply(spec: ForegroundSpec | null, visible: boolean): void;
+  apply(spec: ForegroundSpec | null, visible: boolean, fade?: ModeFade): void;
   dispose(): void;
 }
+
+/**
+ * Fundido del último cambio de modo (v20; `ms` 0 = corte). Al OCULTAR con `ms > 0` el audio baja durante `ms` a la vez que la imagen (`image`: con Texto limpio la imagen funde; con Negro o Logo la
+ * cubre la cortina y solo se oculta al terminar) y la PAUSA se aplica al terminar el fundido; si vuelve a mostrarse antes, la pausa se cancela y el audio sube. Con `ms` 0 es el corte de siempre (≈ 90 ms de rampa y pausa).
+ */
+export interface ModeFade {
+  ms: number;
+  image: boolean;
+}
+
+const NO_FADE: ModeFade = { ms: 0, image: false };
 
 export interface ForegroundOptions {
   onReport?: (report: ForegroundReport) => void;
@@ -60,6 +72,10 @@ interface Item {
   /** El fundido de entrada (opacidad) ya se hizo: ocultar y volver a mostrar por un control maestro es instantáneo. */
   revealed: boolean;
   visible: boolean;
+  /** Fundido del último cambio de modo. */
+  fade: ModeFade;
+  /** Duración (ms) de la bajada de volumen que tiene armada `pauseTimer` (para acortarla si llega un corte). */
+  pausePlanMs: number;
   released: boolean;
   failed: boolean;
   leaving: boolean;
@@ -187,18 +203,28 @@ export function createForegroundPlayer(container: HTMLElement, options: Foregrou
   };
 
   /** Callar y pausar: baja el volumen y pausa (conserva la posición). Cancelable: si llega un «reproducir» antes de pausar, no se pausa. */
-  const quiet = (item: Item): void => {
-    if (item.released || item.video.paused || item.pauseTimer !== null) return;
-    rampVolume(item, 0, quietMs);
+  const quiet = (item: Item, ms: number = quietMs): void => {
+    if (item.released || item.video.paused) return;
+    if (item.pauseTimer !== null) {
+      // Ya hay una bajada en marcha: solo se REEMPLAZA si la nueva es más corta (un corte inmediato llegó a mitad de un fundido).
+      if (ms >= item.pausePlanMs) return;
+      clearTimeout(item.pauseTimer);
+      item.pauseTimer = null;
+    }
+    item.pausePlanMs = ms;
+    rampVolume(item, 0, ms);
     item.pauseTimer = setTimeout(() => {
       item.pauseTimer = null;
       if (item.released) return;
+      // Fin de la bajada: el volumen queda en 0 aunque el último paso de la rampa se retrasara (con un fundido largo los temporizadores derivan unos milisegundos).
+      stopVolume(item);
+      item.video.volume = 0;
       try {
         item.video.pause();
       } catch {
         /* idem */
       }
-    }, quietMs + 10);
+    }, ms + 10);
   };
 
   const fail = (item: Item, code: string): void => {
@@ -211,13 +237,17 @@ export function createForegroundPlayer(container: HTMLElement, options: Foregrou
 
   const play = (item: Item): void => {
     if (item.released || item.failed) return;
+    // Volver a mostrar a mitad de un fundido de ocultar: la pausa pendiente se CANCELA y el audio sube con la misma duración del fundido (sin saltos).
+    const cancelledFade = item.pauseTimer !== null;
     if (item.pauseTimer !== null) {
       clearTimeout(item.pauseTimer);
       item.pauseTimer = null;
     }
     const video = item.video;
     const target = item.spec.muted ? 0 : item.spec.volumePct;
-    if (video.paused || video.ended) {
+    if (cancelledFade && !video.paused && !video.ended) {
+      rampVolume(item, target, Math.max(100, item.fade.ms));
+    } else if (video.paused || video.ended) {
       // Entra con el fundido de entrada la primera vez y con uno corto al reanudar.
       const rampMs = item.everPlayed ? 60 : item.spec.fadeInMs;
       item.everPlayed = true;
@@ -244,9 +274,16 @@ export function createForegroundPlayer(container: HTMLElement, options: Foregrou
   const applyOpacity = (item: Item): void => {
     if (item.released || item.leaving || item.failed) return;
     const show = item.shown && item.visible;
+    const f = item.fade;
     if (show && !item.revealed) {
       item.revealed = true;
       item.box.style.transition = `opacity ${String(Math.max(0, item.spec.fadeInMs))}ms linear`;
+    } else if (f.ms > 0 && f.image) {
+      // Texto limpio con fundido: la imagen funde a la vez que el audio baja (ease-in al salir, ease-out al entrar).
+      item.box.style.transition = `opacity ${String(f.ms)}ms ${show ? EASE_OUT : EASE_IN}`;
+    } else if (f.ms > 0 && !show) {
+      // Negro o Logo con fundido: la cortina cubre; la imagen se queda opaca hasta que termina el fundido y entonces se oculta.
+      item.box.style.transition = `opacity 0s linear ${String(f.ms)}ms`;
     } else {
       item.box.style.transition = "none";
     }
@@ -286,7 +323,7 @@ export function createForegroundPlayer(container: HTMLElement, options: Foregrou
     container.appendChild(box);
 
     const item: Item = {
-      spec, box, video, shown: false, revealed: false, visible: false, released: false, failed: false, leaving: false, lastSeekSeq: spec.seekSeq, everPlayed: false, endReported: false,
+      spec, box, video, shown: false, revealed: false, visible: false, fade: NO_FADE, pausePlanMs: 0, released: false, failed: false, leaving: false, lastSeekSeq: spec.seekSeq, everPlayed: false, endReported: false,
       lastReport: "", lastTime: 0, lastMoveAt: Date.now(), volumeTimer: null, pauseTimer: null, loadTimer: null, progressTimer: null, timers: new Set<Timer>(), detach: () => undefined,
     };
 
@@ -359,9 +396,10 @@ export function createForegroundPlayer(container: HTMLElement, options: Foregrou
     }
   };
 
-  const update = (item: Item, spec: ForegroundSpec, visible: boolean): void => {
+  const update = (item: Item, spec: ForegroundSpec, visible: boolean, fade: ModeFade): void => {
     item.spec = spec;
     item.visible = visible;
+    item.fade = fade;
     item.video.loop = spec.loop;
     item.video.muted = spec.muted;
     if (spec.seekSeq !== item.lastSeekSeq) {
@@ -375,14 +413,14 @@ export function createForegroundPlayer(container: HTMLElement, options: Foregrou
     }
     // Un video oculto (control maestro) NUNCA suena aunque el backend aún no lo haya pausado: la salida lo calla por su cuenta.
     if (spec.phase === "playing" && visible) play(item);
-    else if (!item.video.paused) quiet(item);
+    else if (!item.video.paused) quiet(item, !visible && spec.phase === "playing" && fade.ms > 0 ? fade.ms : quietMs);   // ocultar con fundido: el audio baja a la vez que la imagen
     else if (!visible) item.video.volume = 0;
     applyOpacity(item);
     if (item.shown) report(item, item.video.paused ? "paused" : "playing", null, true);
   };
 
   return {
-    apply(spec, visible) {
+    apply(spec, visible, fade = NO_FADE) {
       if (disposed) return;
       if (spec === null) {
         if (current) leave(current);
@@ -390,7 +428,7 @@ export function createForegroundPlayer(container: HTMLElement, options: Foregrou
       }
       if (current && current.spec.id !== spec.id) leave(current);
       current ??= create(spec);
-      update(current, spec, visible);
+      update(current, spec, visible, fade);
     },
     dispose() {
       disposed = true;

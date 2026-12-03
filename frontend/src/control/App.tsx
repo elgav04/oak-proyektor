@@ -24,6 +24,12 @@ import { SongsTab } from "./songs/SongsTab";
 import { describeOutput, type OutputNotice } from "./outputNotice";
 import { connectControlStore, dismissBackgroundFailure, dismissContentFailure, dismissFailure, dismissSettingsWarnings, reconnectControl, useControlStore } from "./store";
 
+const MODE_FADE_CHOICES = [0, 100, 200, 300, 400, 500, 750, 1000];
+/** Las duraciones que ofrece el selector; si `settings.json` trae otra válida, también aparece (nunca se esconde el valor real). */
+function modeFadeChoices(current: number): number[] {
+  return MODE_FADE_CHOICES.includes(current) ? MODE_FADE_CHOICES : [...MODE_FADE_CHOICES, current].sort((a, b) => a - b);
+}
+
 const MASTER_LABELS: Record<MasterMode, string> = {
   live: "Live",
   clearText: "Clear",
@@ -289,7 +295,7 @@ export function App() {
               variant={master === mode ? "default" : "outline"}
               disabled={!connected}
               aria-pressed={master === mode}
-              onClick={() => { ipc.send("output.setMaster", { master: mode }); }}
+              onClick={() => { ipc.send("output.setMaster", { master: mode, fade: true }); }}   // los botones funden con la duración de los ajustes; los atajos globales y la emergencia cortan siempre
             >
               {MASTER_LABELS[mode]}
             </Button>
@@ -428,6 +434,21 @@ export function App() {
           />
           <span>Mostrar «PANEL SIN RESPUESTA» en la propia salida si el panel se atasca (por defecto NO se muestra nada en la proyección)</span>
         </label>
+        <label className="flex items-center gap-3 text-sm">
+          <span>Duración de los cambios de modo (Live, Negro, Logo, Texto limpio)</span>
+          <select
+            className="h-9 rounded border-2 px-1"
+            aria-label="Duración de los cambios de modo"
+            value={String(output?.window.modeFadeMs ?? 300)}
+            disabled={!connected}
+            onChange={(e) => { ipc.send("settings.setModeFade", { fadeMs: Number(e.target.value) }); }}
+          >
+            {modeFadeChoices(output?.window.modeFadeMs ?? 300).map((ms) => <option key={ms} value={String(ms)}>{ms === 0 ? "0 ms (corte)" : `${String(ms)} ms`}</option>)}
+          </select>
+        </label>
+        <p className="text-xs text-neutral-600">
+          Solo la usan los botones del panel (Live, Clear, Black, Logo): Logo y Black ≈ esta duración; Live ↔ Clear y Logo ↔ Black, dos tercios. Los atajos globales (Ctrl+Alt+Shift+B/C/L), la emergencia y la pausa de monitores cortan SIEMPRE al instante.
+        </p>
         <p className="text-sm text-neutral-600">
           {output?.window.emergencyHotkey
             ? `Atajo de emergencia (minimiza la salida desde cualquier ventana): ${output.window.emergencyHotkey}`

@@ -50,6 +50,7 @@ export const MESSAGE_CATALOG = [
   { type: "settings.setAutoRestore", kind: "command" },
   { type: "settings.setDisplayLostPolicy", kind: "command" },
   { type: "settings.setPanelAlertOnOutput", kind: "command" },
+  { type: "settings.setModeFade", kind: "command" },
   { type: "display.list", kind: "query" },
   { type: "display.list", kind: "reply" },
   { type: "output.getState", kind: "query" },
@@ -383,6 +384,8 @@ export interface OutputState {
   overlays: OverlayLayer;
   /** Video en primer plano (v18), o nulo. Freeze NO lo congela; Texto limpio, Negro, Logo y la pausa de la salida lo pausan. */
   foreground: ForegroundMedia | null;
+  /** Duración (ms) del fundido del ÚLTIMO cambio de modo maestro (v20; 0 = corte). Solo los botones del panel lo piden: los atajos globales y la emergencia cortan siempre. */
+  masterFadeMs: number;
 }
 
 export interface OutputSetBackgroundPayload {
@@ -423,6 +426,13 @@ export interface OutputOpenPayload {
 
 export interface OutputSetMasterPayload {
   master: MasterMode;
+  /** `true` = lo manda un BOTÓN del panel y la salida funde con la duración de los ajustes (v20); ausente o `false` = corte inmediato. */
+  fade?: boolean | null;
+}
+
+/** `settings.setModeFade` (v20): «Duración de los cambios de modo», 0–1000 ms (0 = corte). */
+export interface SetModeFadePayload {
+  fadeMs: number;
 }
 
 export interface DisplayListPayload {
@@ -472,6 +482,8 @@ export interface OutputWindowStatus {
   /** Ajuste del operador: la salida muestra un aviso cuando panelUnresponsive (por defecto NO). */
   panelAlertOnOutput: boolean;
   hotkeys: HotkeyStatus[];
+  /** Ajuste (v20): duración base del fundido entre modos maestros de los botones del panel (0 = corte; por defecto 300). */
+  modeFadeMs: number;
 }
 
 export interface OutputStateChangedPayload {
@@ -1604,6 +1616,7 @@ export interface CommandPayloads {
   "settings.setAutoRestore": SetAutoRestorePayload;
   "settings.setDisplayLostPolicy": SetDisplayLostPolicyPayload;
   "settings.setPanelAlertOnOutput": SetPanelAlertOnOutputPayload;
+  "settings.setModeFade": SetModeFadePayload;
   "bible.import": BibleImportPayload;
   "bible.setAttribution": BibleSetAttributionPayload;
   "bible.setSettings": BibleSetSettingsPayload;

@@ -58,6 +58,7 @@ public class HandlerTests
             new SettingsSetAutoRestoreHandler(new InMemorySettings(), output),
             new SettingsSetDisplayLostPolicyHandler(new InMemorySettings(), output),
             new SettingsSetPanelAlertOnOutputHandler(new InMemorySettings(), output),
+            new SettingsSetModeFadeHandler(new InMemorySettings(), output),
             new SettingsGetStatusHandler(new InMemorySettings(), new OakProyektor.Tests.Data.NoBackupWarnings(), new OakProyektor.Tests.Data.NoLibraryWarnings()),
             new DatabaseGetStatusHandler(new DatabaseStatusReporter(new FakeReadiness(), new Outbox(NullLogger<Outbox>.Instance))),
             // Biblias (v6): consultas contra un servicio que no tiene ninguna Biblia; la importación falla en su validación sin abrir la BD.
@@ -132,6 +133,7 @@ public class HandlerTests
                 IpcTypes.SettingsSetAutoRestore => """{"enabled":false}""",
                 IpcTypes.SettingsSetDisplayLostPolicy => """{"policy":"moveToBest"}""",
                 IpcTypes.SettingsSetPanelAlertOnOutput => """{"enabled":true}""",
+                IpcTypes.SettingsSetModeFade => """{"fadeMs":300}""",
                 _ => "{}",
             };
             var response = await d.DispatchAsync(Msg(m.Kind, m.Type, payload), CancellationToken.None);
@@ -143,7 +145,7 @@ public class HandlerTests
         }
         Assert.True(unhandled.Count == 0, "Mensajes del catálogo sin handler: " + string.Join(", ", unhandled));
         // Los comandos llegaron a su handler (si faltara uno, el despachador solo lo registraría y no quedaría la llamada).
-        Assert.Equal(["open:auto", "close", "master:Live", "pause:Manual", "background:Color", "showContent:1:400", "clearContent:400", "retryBackground", "backgroundFailure:UnsupportedFormat:file:///x", "settingsChanged", "settingsChanged", "settingsChanged", "hideAlert",
+        Assert.Equal(["open:auto", "close", "master:Live", "pause:Manual", "background:Color", "showContent:1:400", "clearContent:400", "retryBackground", "backgroundFailure:UnsupportedFormat:file:///x", "settingsChanged", "settingsChanged", "settingsChanged", "settingsChanged", "hideAlert",
             // v18: pausar, reanudar, buscar, volumen, detener, «Silencio» y el informe de avance llegan al controlador; ajustar el volumen maestro o los ajustes también lo avisa.
             "fg.pause", "fg.resume", "fg.seek:0", "fg.volume::", "fg.stop", "fg.silence", "fg.progress:Playing", "fg.master", "fg.master"], output.Calls);
     }
@@ -174,6 +176,37 @@ public class HandlerTests
 
         Assert.True(settings.Current.ShowPanelAlertOnOutput);
         Assert.Equal(["settingsChanged"], output.Calls);
+    }
+
+    [Fact]
+    public async Task Only_a_panel_button_asks_for_a_fade_and_the_command_without_the_flag_is_a_cut()
+    {
+        var (d, output) = Create();
+        await d.DispatchAsync(Msg("command", "output.setMaster", """{"master":"black"}"""), CancellationToken.None);
+        await d.DispatchAsync(Msg("command", "output.setMaster", """{"master":"black","fade":false}"""), CancellationToken.None);
+        await d.DispatchAsync(Msg("command", "output.setMaster", """{"master":"logo","fade":true}"""), CancellationToken.None);
+
+        Assert.Equal(["master:Black", "master:Black", "master:Logo:fade"], output.Calls);
+    }
+
+    [Fact]
+    public async Task The_mode_fade_setting_is_persisted_in_range_and_an_out_of_range_value_changes_nothing()
+    {
+        var settings = new InMemorySettings();
+        var output = new FakeOutputController();
+        var d = new IpcDispatcher([new SettingsSetModeFadeHandler(settings, output)], NullLogger<IpcDispatcher>.Instance);
+        Assert.Equal(300, settings.Current.ModeFadeMs);   // por defecto
+
+        await d.DispatchAsync(Msg("command", "settings.setModeFade", """{"fadeMs":0}"""), CancellationToken.None);
+        Assert.Equal(0, settings.Current.ModeFadeMs);
+        await d.DispatchAsync(Msg("command", "settings.setModeFade", """{"fadeMs":1000}"""), CancellationToken.None);
+        Assert.Equal(1000, settings.Current.ModeFadeMs);
+        Assert.Equal(["settingsChanged", "settingsChanged"], output.Calls);
+
+        await d.DispatchAsync(Msg("command", "settings.setModeFade", """{"fadeMs":1001}"""), CancellationToken.None);
+        await d.DispatchAsync(Msg("command", "settings.setModeFade", """{"fadeMs":-1}"""), CancellationToken.None);
+        Assert.Equal(1000, settings.Current.ModeFadeMs);
+        Assert.Equal(2, output.Calls.Count);
     }
 
     [Fact]

@@ -9,6 +9,7 @@ import { ForegroundLayer } from "./layers/ForegroundLayer";
 import { ContentLayer, type ContentFailure } from "./layers/ContentLayer";
 import type { SlideImages } from "./slideImages";
 import { OverlayLayer } from "./layers/OverlayLayer";
+import { curtainStyle, foregroundFade, layerStyle, useModeTransition } from "./modeFade";
 import { visibilityFor } from "./visibility";
 
 interface Props {
@@ -61,7 +62,9 @@ export function OutputBackground({ state, onBackgroundFailure }: { state: Output
 /** Capa de primer plano (v18): el video con audio. Se pinta FUERA del `OutputErrorBoundary`; su orden entre el contenido y las superposiciones lo fija el CSS. */
 export function OutputVideo({ state, onReport }: { state: OutputState | null; onReport?: (report: ForegroundReport) => void }) {
   const visible = visibilityFor(state?.master ?? "black").foreground;
-  return <ForegroundLayer key="foreground" foreground={state?.foreground ?? null} visible={visible} onReport={onReport} />;
+  const transition = useModeTransition(state?.master ?? "black", state?.masterFadeMs ?? 0);
+  const fade = foregroundFade(transition);
+  return <ForegroundLayer key="foreground" foreground={state?.foreground ?? null} visible={visible} fadeMs={fade.ms} fadeImage={fade.image} onReport={onReport} />;
 }
 
 /** Capas 2 y 3 y las cortinas de Black y Logo: lo que SÍ puede fallar al pintar un snapshot y por eso va dentro del boundary. */
@@ -81,13 +84,15 @@ export function OutputForeground({
   }, [state, onPainted]);
 
   const visible = visibilityFor(state?.master ?? "black");
+  const transition = useModeTransition(state?.master ?? "black", state?.masterFadeMs ?? 0);
+  const faded = layerStyle(transition);
   return (
     <>
-      <ContentLayer key="content" content={state?.content ?? NO_CONTENT} visible={visible.content} onContentFailure={onContentFailure} images={images} />
-      <OverlayLayer key="overlays" overlays={state?.overlays ?? NO_OVERLAYS} visible={visible.overlays} />
-      {/* El fondo no se desmonta con Black/Logo: se cubre (el video sigue reproduciéndose por debajo y reaparece sin reiniciarse). */}
-      <div className="curtain curtain-black" data-layer="black" style={{ display: visible.black || state === null ? "block" : "none" }} />
-      <div className="curtain curtain-logo" data-layer="logo" style={{ display: visible.logo ? "flex" : "none" }}>
+      <ContentLayer key="content" content={state?.content ?? NO_CONTENT} visible={visible.content} modeStyle={faded} onContentFailure={onContentFailure} images={images} />
+      <OverlayLayer key="overlays" overlays={state?.overlays ?? NO_OVERLAYS} visible={visible.overlays} fade={faded} />
+      {/* El fondo no se desmonta con Black/Logo: se cubre (el video sigue reproduciéndose por debajo y reaparece sin reiniciarse). Las cortinas funden con la duración que decide el backend (0 = corte). */}
+      <div className="curtain curtain-black" data-layer="black" style={curtainStyle("black", transition, state === null)} />
+      <div className="curtain curtain-logo" data-layer="logo" style={curtainStyle("logo", transition, state === null)}>
         LOGO
       </div>
     </>

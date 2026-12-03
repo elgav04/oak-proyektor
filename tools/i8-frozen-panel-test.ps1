@@ -234,7 +234,7 @@ new Promise((resolve) => {
             foreach ($m in 0x10, 0x12, 0x11) { [Probe.Keys]::keybd_event($m, 0, 2, [UIntPtr]::Zero) }
         }
         # La salida tiene capas (v7): se informa del texto visible del slide, de la cortina de Negro y de la de Logo.
-        $readOutput = 'JSON.stringify({ text: [...document.querySelectorAll(".content-text")].filter((n) => getComputedStyle(n.closest("[data-layer=content]")).visibility === "visible").map((n) => n.textContent).join("|"), black: getComputedStyle(document.querySelector("[data-layer=black]")).display, logo: getComputedStyle(document.querySelector("[data-layer=logo]")).display })'
+        $readOutput = 'JSON.stringify({ text: [...document.querySelectorAll(".content-text")].filter((n) => getComputedStyle(n.closest("[data-layer=content]")).visibility === "visible").map((n) => n.textContent).join("|"), black: (getComputedStyle(document.querySelector("[data-layer=black]")).visibility === "visible" ? "block" : "none"), logo: (getComputedStyle(document.querySelector("[data-layer=logo]")).visibility === "visible" ? "flex" : "none") })'
 
         # a) Latido perdido: con el panel congelado, el backend lo registra a los ~10 s
         Start-Sleep -Seconds 13

@@ -139,7 +139,8 @@ internal sealed class SettingsStore(ApplicationPaths paths, ILogger<SettingsStor
                 SongDisplay: ReadSongDisplay(root, warnings),
                 PlaylistDisplay: ReadPlaylistDisplay(root, warnings),
                 AlertDisplay: ReadAlertDisplay(root, warnings),
-                Audio: ReadAudio(root, warnings));
+                Audio: ReadAudio(root, warnings),
+                ModeFadeMs: Block("modeFadeMs", d.ModeFadeMs, "Duración de los cambios de modo", v => MasterFade.Validate(v) is null ? null : $"debe estar entre 0 y {MasterFade.MaxMs} ms."));
         }
     }
 

@@ -39,6 +39,7 @@ public partial class ProtocolFormatTests
     [
         new(typeof(OutputOpenPayload), "OutputOpenPayload", Direction.ToBackend),
         new(typeof(OutputSetMasterPayload), "OutputSetMasterPayload", Direction.ToBackend),
+        new(typeof(SetModeFadePayload), "SetModeFadePayload", Direction.ToBackend),
         new(typeof(OutputRecoverPayload), "OutputRecoverPayload", Direction.ToBackend),
         new(typeof(SetAutoRestorePayload), "SetAutoRestorePayload", Direction.ToBackend),
         new(typeof(SetDisplayLostPolicyPayload), "SetDisplayLostPolicyPayload", Direction.ToBackend),
@@ -245,7 +246,7 @@ public partial class ProtocolFormatTests
     {
         [18] = "31b03b84b856fb7d47e5e495fcba46a5f108b4b0ccd3ca83b6a4b5d33fcbd5da",
         [19] = "a5a6090abfd9b3b61468d091f6956c720774e5dd6a0610135134989daf065e9e",
-        [20] = "c92d916cf59e7215e9d5ed2d7c0378434be635017cf771073ad94d5aef37894d",      // PROVISIONAL mientras se completa la v20 (aún no publicada): se vuelve a fijar en cada paso hasta cerrar la etapa
+        [20] = "7b5128f71235b471a166b0540522595735bc8642b1c512a8c77c34afa4e8928b",     // PROVISIONAL mientras se completa la v20 (aún no publicada): se vuelve a fijar en cada paso hasta cerrar la etapa
         [3] = "efee82b9a3b116fe10d0d29f9bc49cc8e4b5c70be8636fbe26a5986846b94d0b",
         [4] = "2acd299b86c38d491db90fe708f4ab670a8a583ba376229ceda88a8440ae8318",
         [5] = "23f336405eb149dc5492da3c76522deab42c4c39bc1db04863c4096c6201998e",
@@ -480,7 +481,7 @@ public partial class ProtocolFormatTests
     [InlineData("  state: DatabaseState;", "  state: DatabaseState | null;", "DatabaseStatusPayload.state: TypeScript admite null pero C# nunca lo envía")]
     [InlineData("  id: string;\n  x: number;", "  id: string | null;\n  x: number;", "DisplayInfo.id: TypeScript admite null")]
     // comando: la UI no puede enviar null donde C# no lo admite
-    [InlineData("  master: MasterMode;\n}", "  master: MasterMode | null;\n}", "OutputSetMasterPayload.master: TypeScript puede enviar null y C# no lo admite")]
+    [InlineData("  master: MasterMode;\n  /**", "  master: MasterMode | null;\n  /**", "OutputSetMasterPayload.master: TypeScript puede enviar null y C# no lo admite")]
     [InlineData("  enabled: boolean;", "  enabled: boolean | null;", "SetAutoRestorePayload.enabled: TypeScript puede enviar null")]
     // campos de más o de menos
     [InlineData("  hostsPanel: boolean;", "  hostsPanel: boolean;\n  extra: string;", "DisplayInfo: campos solo en TypeScript: extra")]

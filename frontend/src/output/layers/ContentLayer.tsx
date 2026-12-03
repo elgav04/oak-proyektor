@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties } from "react";
 import type { ContentFailureReason, ContentLayer as ContentState, Slide } from "@/ipc/protocol";
 import { CANVAS_HEIGHT, CANVAS_WIDTH } from "../canvas";
 import { assertRenderableSlide, fadeReducer, initFade } from "../crossfade";
@@ -109,7 +109,7 @@ function ContentSlot({ slide, active, ms }: { slide: Slide | null; active: boole
  * Capa 2: crossfade con dos búferes (ver `crossfade.ts`). `visible` lo decide el control maestro (Clear/Black/Logo la ocultan al instante, sin fundido;
  * el slide se conserva y reaparece al volver a Live).
  */
-export function ContentLayer({ content, visible, images, onContentFailure }: { content: ContentState; visible: boolean; images?: SlideImages; onContentFailure?: (failure: ContentFailure) => void }) {
+export function ContentLayer({ content, visible, modeStyle, images, onContentFailure }: { content: ContentState; visible: boolean; modeStyle?: CSSProperties; images?: SlideImages; onContentFailure?: (failure: ContentFailure) => void }) {
   // Un slide defectuoso falla AQUÍ, en el render del snapshot que lo trae (ver assertRenderableSlide), no en un render posterior.
   assertRenderableSlide(content.slide);
   const ready = useReadySlide(content.slide, images ?? sharedSlideImages(), onContentFailure);
@@ -133,7 +133,7 @@ export function ContentLayer({ content, visible, images, onContentFailure }: { c
   }, [fade.fading, fade.fadeId, fade.ms]);
 
   return (
-    <div className="layer layer-content" data-layer="content" style={{ visibility: visible ? "visible" : "hidden" }}>
+    <div className="layer layer-content" data-layer="content" style={modeStyle ?? { visibility: visible ? "visible" : "hidden" }}>
       <ContentSlot slide={fade.slots[0]} active={fade.active === 0} ms={fade.ms} />
       <ContentSlot slide={fade.slots[1]} active={fade.active === 1} ms={fade.ms} />
     </div>

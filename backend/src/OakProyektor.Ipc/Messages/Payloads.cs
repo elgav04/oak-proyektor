@@ -23,7 +23,14 @@ public sealed record CommandFailedPayload(string CommandId, string CommandType, 
 /// <summary><c>output.open</c>. <c>DisplayId</c> nulo = automático (primer monitor que no aloja el panel).</summary>
 public sealed record OutputOpenPayload(string? DisplayId);
 
-public sealed record OutputSetMasterPayload(MasterMode Master);
+/// <summary>
+/// <c>output.setMaster</c>. <c>Fade</c> (v20): <c>true</c> = lo manda un BOTÓN del panel y la salida funde con la duración de los ajustes (<c>settings.setModeFade</c>); ausente o <c>false</c> =
+/// corte inmediato. Los atajos globales, la emergencia y la pausa de monitores NO pasan por este mensaje y siempre cortan.
+/// </summary>
+public sealed record OutputSetMasterPayload(MasterMode Master, bool? Fade = null);
+
+/// <summary><c>settings.setModeFade</c> (v20): «Duración de los cambios de modo», 0–1000 ms (0 = corte; por defecto 300). Solo la usan los botones del panel.</summary>
+public sealed record SetModeFadePayload(int FadeMs);
 
 /// <summary>
 /// <c>output.recover</c>: pausa pedida por el operador. <c>Reason</c> distingue «Recuperar control» del panel (<c>manual</c>) del atajo de
@@ -73,10 +80,11 @@ public sealed record DisplayListPayload(long Seq, IReadOnlyList<DisplayInfo> Dis
 /// <param name="PanelUnresponsive">El JavaScript del panel lleva ~10 s sin dar señales (atascado); la salida sigue proyectando. Informativo.</param>
 /// <param name="PanelAlertOnOutput">Ajuste: la salida muestra un aviso discreto cuando <c>PanelUnresponsive</c> (por defecto false).</param>
 /// <param name="Hotkeys">Atajos globales de respaldo (Negro, Limpiar texto, Logo, recargar el panel) y si se registraron.</param>
+/// <param name="ModeFadeMs">Ajuste (v20): duración base del fundido entre modos maestros de los botones del panel (0 = corte).</param>
 public sealed record OutputWindowStatus(
     bool IsOpen, string? DisplayId, bool IsWindowed, bool IsPaused, OutputPauseReason? PauseReason, bool AutoRestore, string? EmergencyHotkey,
     string? PreferredDisplayId, DisplayLostPolicy OnDisplayLost,
-    bool PanelUnresponsive, bool PanelAlertOnOutput, IReadOnlyList<HotkeyStatus> Hotkeys);
+    bool PanelUnresponsive, bool PanelAlertOnOutput, IReadOnlyList<HotkeyStatus> Hotkeys, int ModeFadeMs = MasterFade.DefaultMs);
 
 /// <summary>Un atajo global de respaldo (independiente del panel): su acción, la combinación y si Windows permitió registrarla (otra aplicación puede haberla tomado).</summary>
 /// <param name="Action"><c>black</c> | <c>clearText</c> | <c>logo</c> | <c>reloadPanel</c>.</param>

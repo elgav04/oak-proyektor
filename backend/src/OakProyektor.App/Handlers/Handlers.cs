@@ -54,8 +54,24 @@ internal sealed class OutputSetMasterHandler(IOutputController output) : IIpcHan
     public string Type => IpcTypes.OutputSetMaster;
     public Task<object?> HandleAsync(IpcEnvelope request, CancellationToken cancellationToken)
     {
-        output.SetMaster(request.GetPayload<OutputSetMasterPayload>().Master);
+        var payload = request.GetPayload<OutputSetMasterPayload>();
+        output.SetMaster(payload.Master, payload.Fade == true);
         return Task.FromResult<object?>(null);
+    }
+}
+
+/// <summary><c>settings.setModeFade</c> (v20): «Duración de los cambios de modo». Valida el rango ANTES de guardar; un valor fuera de rango no cambia nada.</summary>
+internal sealed class SettingsSetModeFadeHandler(ISettingsStore settings, IOutputController output) : IIpcHandler
+{
+    public string Kind => IpcKind.Command;
+    public string Type => IpcTypes.SettingsSetModeFade;
+    public async Task<object?> HandleAsync(IpcEnvelope request, CancellationToken cancellationToken)
+    {
+        var ms = request.GetPayload<SetModeFadePayload>().FadeMs;
+        if (MasterFade.Validate(ms) is { } problem) throw new IpcException("invalid", problem);
+        await settings.UpdateAsync(s => s with { ModeFadeMs = ms }, cancellationToken).ConfigureAwait(false);
+        output.SettingsChanged();
+        return null;
     }
 }
 

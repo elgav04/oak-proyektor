@@ -152,6 +152,6 @@ public class OutputStateTests
         var json = System.Text.Json.JsonSerializer.Serialize(OutputState.Initial.WithBackground(Video()).WithSlide(SlideOf("s1"), 400), OakProyektor.Ipc.IpcSerializer.Options);
         using var doc = System.Text.Json.JsonDocument.Parse(json);
         var names = doc.RootElement.EnumerateObject().Select(p => p.Name).ToArray();
-        Assert.Equal(["schemaVersion", "revision", "master", "background", "content", "overlays", "foreground"], names);
+        Assert.Equal(["schemaVersion", "revision", "master", "background", "content", "overlays", "foreground", "masterFadeMs"], names);
     }
 }

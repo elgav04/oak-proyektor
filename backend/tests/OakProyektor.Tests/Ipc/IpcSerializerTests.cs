@@ -41,7 +41,7 @@ public class IpcSerializerTests
     public void Master_modes_use_the_documented_names(MasterMode mode, string name)
     {
         var json = JsonSerializer.Serialize(new OutputSetMasterPayload(mode), IpcSerializer.Options);
-        Assert.Equal($"{{\"master\":\"{name}\"}}", json);
+        Assert.Equal($"{{\"master\":\"{name}\",\"fade\":null}}", json);
     }
 
     [Fact]
@@ -161,6 +161,6 @@ public class IpcSerializerOptionsTests
     public void Being_read_only_does_not_change_the_wire_format()
     {
         var json = System.Text.Json.JsonSerializer.Serialize(new OutputSetMasterPayload(MasterMode.ClearText), IpcSerializer.Options);
-        Assert.Equal("{\"master\":\"clearText\"}", json);
+        Assert.Equal("{\"master\":\"clearText\",\"fade\":null}", json);
     }
 }

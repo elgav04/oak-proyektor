@@ -70,10 +70,11 @@ test("cambiar el control maestro (Clear, Black, Logo, Live) no toca el video: se
     assert.equal(m.video(), video, master);
     assert.equal(video.currentTime, 7);
     const layer = (name) => m.container.querySelector(`[data-layer="${name}"]`);
-    if (master === "black") assert.equal(layer("black").style.display, "block");
-    if (master === "live") { assert.equal(layer("black").style.display, "none"); assert.equal(layer("content").style.visibility, "visible"); }
+    // Las cortinas están siempre en el árbol y se muestran con visibility + opacity (v20: así pueden fundir; sin fundido, corte inmediato).
+    if (master === "black") { assert.equal(layer("black").style.visibility, "visible"); assert.equal(layer("black").style.opacity, "1"); }
+    if (master === "live") { assert.equal(layer("black").style.visibility, "hidden"); assert.equal(layer("content").style.visibility, "visible"); }
     if (master === "clearText") assert.equal(layer("content").style.visibility, "hidden");
-    if (master === "logo") assert.equal(layer("logo").style.display, "flex");
+    if (master === "logo") { assert.equal(layer("logo").style.visibility, "visible"); assert.equal(layer("logo").style.opacity, "1"); }
   }
 });
 

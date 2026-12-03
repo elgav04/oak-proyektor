@@ -20,7 +20,8 @@ internal interface IOutputController
     void Open(string? displayId, long order = 0);
     /// <summary>Cierra la salida. Lanza <see cref="IpcException"/> si la ventana no se pudo cerrar.</summary>
     void Close();
-    void SetMaster(MasterMode master);
+    /// <summary><paramref name="fade"/>: lo pide un BOTÓN del panel (funde con la duración de los ajustes); los atajos globales y la emergencia no pasan por aquí y cortan siempre.</summary>
+    void SetMaster(MasterMode master, bool fade = false);
     /// <summary>Cambia el fondo (ya validado por el handler). No toca el contenido, el modo maestro ni la ventana: sigue igual aunque la salida esté en pausa.</summary>
     void SetBackground(BackgroundLayer background);
     /// <summary>«Reintentar»: vuelve a pedir a la salida el medio de fondo actual (sube su contador de reintento). Con un fondo que no es un medio no hace nada.</summary>
@@ -157,7 +158,7 @@ internal sealed partial class OutputController : IOutputController
             return new OutputSnapshot(_state,
                 new OutputWindowStatus(_window is not null, _window is null ? null : _displayId, _windowed, paused, paused ? _pause.Reason : null, _settings.Current.AutoRestoreOutput, _hotkey,
                     _settings.Current.PreferredDisplayId, _settings.Current.OnDisplayLost,
-                    _panelUnresponsive, _settings.Current.ShowPanelAlertOnOutput, _backupHotkeys));
+                    _panelUnresponsive, _settings.Current.ShowPanelAlertOnOutput, _backupHotkeys, _settings.Current.ModeFadeMs));
         }
     }
 
@@ -171,10 +172,58 @@ internal sealed partial class OutputController : IOutputController
         PauseForegroundIfHidden();   // idem para el video en primer plano (ver OutputController.Foreground.cs)
     }
 
-    public void SetMaster(MasterMode master)
+    public void SetMaster(MasterMode master, bool fade = false)
     {
-        lock (_gate) _state = _state.WithMaster(master);
+        long revision = 0; var fadeMs = 0; var deferPause = false;
+        lock (_gate)
+        {
+            fadeMs = fade ? MasterFade.Duration(_state.Master, master, _settings.Current.ModeFadeMs) : 0;
+            _state = _state.WithMaster(master, fadeMs);
+            revision = _state.Revision;
+            // Con fundido el video en primer plano sigue sonando (la salida baja su audio a la vez que la imagen) y se pausa AL TERMINAR el fundido, si nadie cambió de modo mientras tanto.
+            deferPause = fadeMs > 0 && OutputState.MasterHidesForeground(master) && _state.Foreground is { Phase: ForegroundPhase.Playing };
+        }
+        if (deferPause) ArmForegroundPauseTimer(revision, fadeMs);
+        else CancelForegroundPauseTimer();   // un cambio de modo posterior (corte o a Live) invalida la pausa que estuviera pendiente
         Publish();
+    }
+
+    private readonly object _fgPauseTimerGate = new();
+    private Timer? _fgPauseTimer;   // solo se toca bajo _fgPauseTimerGate; nunca se toma _gate con ese candado tomado
+
+    /// <summary>Margen tras el fundido para pausar: la salida termina su rampa de audio y de imagen en <c>fadeMs</c>; pausar un poco después evita cortar el final de la rampa.</summary>
+    private const int ForegroundPauseMarginMs = 60;
+
+    private void ArmForegroundPauseTimer(long revision, int fadeMs)
+    {
+        lock (_fgPauseTimerGate)
+        {
+            _fgPauseTimer?.Dispose();
+            _fgPauseTimer = new Timer(_ => OnForegroundPauseTimer(revision), null, fadeMs + ForegroundPauseMarginMs, Timeout.Infinite);
+        }
+    }
+
+    private void CancelForegroundPauseTimer()
+    {
+        lock (_fgPauseTimerGate) { _fgPauseTimer?.Dispose(); _fgPauseTimer = null; }
+    }
+
+    private void OnForegroundPauseTimer(long revision)
+    {
+        try
+        {
+            bool changed;
+            lock (_gate)
+            {
+                var next = _state.WithForegroundPausedAfterFade(revision);
+                changed = !ReferenceEquals(next, _state);
+                _state = next;
+            }
+            if (!changed) return;
+            _logger.LogInformation("El video en primer plano se pausó al terminar el fundido de modo");
+            Publish();
+        }
+        catch (Exception ex) { _logger.LogError(ex, "No se pudo pausar el video al terminar el fundido de modo"); }
     }
 
     public void SetBackground(BackgroundLayer background)

@@ -16,6 +16,7 @@ namespace OakProyektor.Core;
 /// <param name="CitationHistoryLimit">Cuántas citas conserva el historial (0 = no guardar historial; máximo 1000). Se edita en <c>settings.json</c>.</param>
 /// <param name="BibleDisplay">Tema, opciones y nombres cortos de la proyección de Biblia (v8).</param>
 /// <param name="SongDisplay">Tema, crossfade y comportamiento al final de la proyección de canciones (v12).</param>
+/// <param name="ModeFadeMs">Duración base del fundido entre modos maestros (0–1000 ms, 0 = corte; por defecto 300). Solo la usan los botones del panel (ver <see cref="MasterFade"/>).</param>
 public sealed record AppSettings(
     bool AutoRestoreOutput = true,
     string? PreferredDisplayId = null,
@@ -28,7 +29,8 @@ public sealed record AppSettings(
     SongDisplaySettings? SongDisplay = null,
     PlaylistDisplaySettings? PlaylistDisplay = null,
     AlertDisplaySettings? AlertDisplay = null,
-    AudioSettings? Audio = null)
+    AudioSettings? Audio = null,
+    int ModeFadeMs = MasterFade.DefaultMs)
 {
     public const int DefaultCitationHistoryLimit = 100;
 
