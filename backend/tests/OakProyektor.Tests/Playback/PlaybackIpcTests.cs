@@ -43,7 +43,7 @@ public sealed class PlaybackIpcTests : IAsyncLifetime
         IIpcHandler[] handlers =
         [
             new MediaPlayHandler(_repo, _storage, _fs, _output, _audio, _settings), new MediaPauseHandler(_output, _audio), new MediaResumeHandler(_output, _audio), new MediaSeekHandler(_output, _audio),
-            new MediaSetVolumeHandler(_output, _audio), new MediaStopHandler(_output, _audio), new MediaStopAllHandler(_output, _audio), new MediaReportProgressHandler(_output),
+            new MediaSetVolumeHandler(_output, _audio), new MediaSetLoopHandler(_output, _audio), new MediaStopHandler(_output, _audio), new MediaStopAllHandler(_output, _audio), new MediaReportProgressHandler(_output),
             new AudioGetStateHandler(_audio), new AudioSetDeviceHandler(_settings, _audio, _devices), new AudioSetMasterVolumeHandler(_settings, _audio, _output),
             new AudioSetSettingsHandler(_settings, _audio, _output), new AudioTestHandler(_audio),
         ];
@@ -201,6 +201,17 @@ public sealed class PlaybackIpcTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SetLoop_goes_to_the_target_it_names_and_travels_by_the_priority_lane()
+    {
+        await _dispatcher.DispatchAsync(Msg(IpcKind.Command, IpcTypes.MediaSetLoop, new MediaSetLoopPayload(PlaybackTarget.Foreground, true)), CancellationToken.None);
+        await _dispatcher.DispatchAsync(Msg(IpcKind.Command, IpcTypes.MediaSetLoop, new MediaSetLoopPayload(PlaybackTarget.Track, false)), CancellationToken.None);
+        Assert.Equal(["fg.loop:True"], _output.Calls);
+        Assert.Equal(["loop:False"], _audio.Calls);
+        // Una bandera en memoria no puede esperar detrás de un «reproducir» que abre un dispositivo.
+        Assert.Equal(IpcLane.Priority, IpcPriority.LaneOf(new IpcEnvelope(IpcCatalog.ProtocolVersion, "x", IpcKind.Command, IpcTypes.MediaSetLoop, default)));
+    }
+
+    [Fact]
     public async Task Silence_quiets_both_the_video_and_the_tracks_and_a_failure_in_one_does_not_prevent_the_other()
     {
         Assert.Null(await CommandErrorAsync(IpcTypes.MediaStopAll, new { }));
@@ -288,6 +299,7 @@ public sealed class PlaybackIpcTests : IAsyncLifetime
         public void ResumeTrack(long order) => throw new InvalidOperationException();
         public void SeekTrack(long positionMs) => throw new InvalidOperationException();
         public void SetTrackVolume(int volumePct) => throw new InvalidOperationException();
+    public void SetTrackLoop(bool loop) => throw new InvalidOperationException();
         public void StopTrack(long order) => throw new InvalidOperationException();
         public void SilenceTracks(long order) => throw new InvalidOperationException("el motor de audio está colgado");
         public void SettingsApplied() => throw new InvalidOperationException();

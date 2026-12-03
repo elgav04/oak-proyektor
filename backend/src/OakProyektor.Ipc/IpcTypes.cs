@@ -101,6 +101,7 @@ public static class IpcTypes
     public const string MediaSetVolume = "media.setVolume";
     public const string MediaStop = "media.stop";
     public const string MediaStopAll = "media.stopAll";
+    public const string MediaSetLoop = "media.setLoop";
     public const string MediaReportProgress = "media.reportProgress";
     public const string MediaProgress = "media.progress";
     public const string MediaPlaybackFailed = "media.playbackFailed";
@@ -294,6 +295,7 @@ public static class IpcCatalog
         new(IpcTypes.MediaSetVolume, IpcKind.Command),
         new(IpcTypes.MediaStop, IpcKind.Command),
         new(IpcTypes.MediaStopAll, IpcKind.Command),
+        new(IpcTypes.MediaSetLoop, IpcKind.Command),
         new(IpcTypes.MediaReportProgress, IpcKind.Command),
         new(IpcTypes.MediaProgress, IpcKind.Event),
         new(IpcTypes.MediaPlaybackFailed, IpcKind.Event),

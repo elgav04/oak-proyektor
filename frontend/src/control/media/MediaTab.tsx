@@ -77,13 +77,15 @@ function Row({ item, controller, folders, connected, muted, onPlay }: { item: Me
  * Biblioteca de medios: importar (se COPIA a la carpeta de la aplicación: reproducir nunca lee de un USB ni de la red), carpetas, búsqueda y la lista (virtualizada, ≤ 500 por consulta).
  * Sin estado de negocio: todo sale de `media.list` y los eventos `media.*`. Nada de `alert/confirm/prompt`: las confirmaciones son barras en línea.
  */
-export function MediaTab({ controller, connected, onPlay }: { controller: MediaController; connected: boolean; onPlay?: (item: MediaItemDto, startNow: boolean) => void }) {
+export function MediaTab({ controller, connected, onPlay }: { controller: MediaController; connected: boolean; onPlay?: (item: MediaItemDto, startNow: boolean, loop?: boolean) => void }) {
   const s = useStore(controller.store);
   const [path, setPath] = useState("");
   const [name, setName] = useState("");
   const [targetFolder, setTargetFolder] = useState<number | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [muted, setMuted] = useState(true);
+  // Solo estado de VISTA y solo para la próxima reproducción desde aquí; nada se guarda. El bucle que vale una vez sonando es el que confirma el backend (reproductor).
+  const [loop, setLoop] = useState(false);
   const [folderName, setFolderName] = useState("");
   const [folderEdit, setFolderEdit] = useState<string | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -186,6 +188,9 @@ export function MediaTab({ controller, connected, onPlay }: { controller: MediaC
         <label className="flex cursor-pointer items-center gap-2 text-sm">
           <input type="checkbox" checked={muted} onChange={(e) => { setMuted(e.target.checked); }} /> Fondo en silencio
         </label>
+        <label className="flex cursor-pointer items-center gap-2 text-sm" title="Solo para lo que reproduzcas ahora con ▶: no se guarda en ninguna lista ni en la biblioteca. También se puede cambiar en el reproductor mientras suena.">
+          <input type="checkbox" data-testid="media-loop" checked={loop} onChange={(e) => { setLoop(e.target.checked); }} /> Repetir al reproducir (solo esta vez)
+        </label>
         <Button variant="outline" disabled={!connected} onClick={() => { controller.verifyLibrary(); }}>Verificar biblioteca</Button>
         {s.verifying !== null && <span className="text-sm text-neutral-600" data-testid="media-verifying">Comprobando que se reproduzca…</span>}
       </div>
@@ -198,7 +203,7 @@ export function MediaTab({ controller, connected, onPlay }: { controller: MediaC
         <div ref={boxRef} className="overflow-y-auto rounded-md border" style={{ height: VIEWPORT }} data-testid="media-list" onScroll={(e) => { setScrollTop(e.currentTarget.scrollTop); }}>
           <ul style={{ height: s.items.length * MEDIA_ROW_HEIGHT, position: "relative" }}>
             <div style={{ position: "absolute", top: range.start * MEDIA_ROW_HEIGHT, left: 0, right: 0 }}>
-              {visible.map((item) => <Row key={item.id} item={item} controller={controller} folders={s.folders} connected={connected} muted={muted} onPlay={onPlay} />)}
+              {visible.map((item) => <Row key={item.id} item={item} controller={controller} folders={s.folders} connected={connected} muted={muted} onPlay={onPlay && ((it, startNow) => { onPlay(it, startNow, loop); })} />)}
             </div>
           </ul>
         </div>

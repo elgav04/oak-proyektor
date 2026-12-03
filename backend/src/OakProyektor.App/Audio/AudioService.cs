@@ -17,6 +17,8 @@ internal interface IAudioService
     void ResumeTrack(long order);
     void SeekTrack(long positionMs);
     void SetTrackVolume(int volumePct);
+    /// <summary>Bucle de la pista actual, solo para esta reproducción (v20). Sobre la marcha y sin cortar el sonido.</summary>
+    void SetTrackLoop(bool loop);
     void StopTrack(long order);
     /// <summary>«Silencio» del atajo global: calla la pista y la deja en pausa. Nunca reanuda. Solo toca memoria (no espera a ninguna apertura de dispositivo).</summary>
     void SilenceTracks(long order);
@@ -164,6 +166,8 @@ internal sealed class AudioService : IAudioService, IDisposable
     public void SeekTrack(long positionMs) => _engine.Seek(positionMs);
 
     public void SetTrackVolume(int volumePct) => _engine.SetClipVolume(volumePct);
+
+    public void SetTrackLoop(bool loop) => _engine.SetLoop(loop);
 
     public void StopTrack(long order) => _engine.Stop(order, Config.TrackFadeOutMs);
 

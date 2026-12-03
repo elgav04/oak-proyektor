@@ -218,6 +218,7 @@ internal sealed class ApplicationHost : IAsyncDisposable
         services.AddSingleton<IIpcHandler, Handlers.MediaResumeHandler>();
         services.AddSingleton<IIpcHandler, Handlers.MediaSeekHandler>();
         services.AddSingleton<IIpcHandler, Handlers.MediaSetVolumeHandler>();
+        services.AddSingleton<IIpcHandler, Handlers.MediaSetLoopHandler>();
         services.AddSingleton<IIpcHandler, Handlers.MediaStopHandler>();
         services.AddSingleton<IIpcHandler, Handlers.MediaStopAllHandler>();
         services.AddSingleton<IIpcHandler, Handlers.MediaReportProgressHandler>();

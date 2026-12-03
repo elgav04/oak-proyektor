@@ -79,8 +79,13 @@ internal sealed class GainSampleProvider(ISampleProvider source, GainRamp ramp) 
 }
 
 /// <summary>Lee de un archivo y, con <c>loop</c>, vuelve al principio al llegar al final. Accesos al lector bajo un candado (buscar desde otro hilo).</summary>
-internal sealed class LoopingWaveProvider(WaveStream source, bool loop, object gate) : IWaveProvider
+internal sealed class LoopingWaveProvider(WaveStream source, bool initialLoop, object gate) : IWaveProvider
 {
+    private volatile bool _loop = initialLoop;
+
+    /// <summary>Se puede cambiar mientras suena: la próxima lectura que llegue al final ya lo ve.</summary>
+    public bool Loop { get => _loop; set => _loop = value; }
+
     public WaveFormat WaveFormat => source.WaveFormat;
 
     public int Read(Span<byte> buffer)
@@ -88,7 +93,7 @@ internal sealed class LoopingWaveProvider(WaveStream source, bool loop, object g
         lock (gate)
         {
             var n = source.Read(buffer);
-            if (n > 0 || !loop) return n;
+            if (n > 0 || !_loop) return n;
             source.Position = 0;
             return source.Read(buffer);   // un archivo vacío devuelve 0 también aquí: termina en vez de girar sin parar
         }
@@ -112,9 +117,11 @@ internal sealed class NAudioPlayback : IAudioPlayback
     private bool _silenced;      // Stop o Dispose pedidos por el llamador: no se avisa de nada
     private int _fadeToken;      // sube con cada orden: una pausa o una liberación pendiente se cancela si llegó otra orden
 
-    private NAudioPlayback(MMDevice device, MediaFoundationReader reader, object readerGate, GainRamp ramp, WasapiPlayer output, float gain)
+    private readonly LoopingWaveProvider _looping;
+
+    private NAudioPlayback(MMDevice device, MediaFoundationReader reader, object readerGate, GainRamp ramp, WasapiPlayer output, float gain, LoopingWaveProvider looping)
     {
-        _device = device; _reader = reader; _readerGate = readerGate; _ramp = ramp; _output = output; _gain = gain;
+        _device = device; _reader = reader; _readerGate = readerGate; _ramp = ramp; _output = output; _gain = gain; _looping = looping;
         _total = reader.TotalTime;
         _output.PlaybackStopped += OnStopped;
     }
@@ -149,7 +156,8 @@ internal sealed class NAudioPlayback : IAudioPlayback
             { throw new AudioException(AudioErrorCodes.PlayFailed, AudioRules.MessageFor(AudioErrorCodes.PlayFailed), ex); }
 
             var gate = new object();
-            ISampleProvider samples = new LoopingWaveProvider(reader, loop, gate).ToSampleProvider();
+            var looping = new LoopingWaveProvider(reader, loop, gate);
+            ISampleProvider samples = looping.ToSampleProvider();
             // Al formato de mezcla del dispositivo: canales y frecuencia (WASAPI compartido solo acepta el suyo).
             if (samples.WaveFormat.Channels == 1 && mix.Channels >= 2) samples = new MonoToStereoSampleProvider(samples);
             else if (samples.WaveFormat.Channels == 2 && mix.Channels == 1) samples = new StereoToMonoSampleProvider(samples);
@@ -161,7 +169,7 @@ internal sealed class NAudioPlayback : IAudioPlayback
             var output = NAudioBackend.BuildPlayer(device);
             try { output.Init(new SampleToWaveProvider(new GainSampleProvider(samples, ramp))); }
             catch { output.Dispose(); throw; }
-            var playback = new NAudioPlayback(device, reader, gate, ramp, output, gain);
+            var playback = new NAudioPlayback(device, reader, gate, ramp, output, gain, looping);
             device = null; reader = null;   // ahora los posee la reproducción
             return playback;
         }
@@ -211,6 +219,8 @@ internal sealed class NAudioPlayback : IAudioPlayback
             catch (Exception ex) when (ex is COMException or InvalidOperationException or ArgumentException) { /* se queda donde estaba */ }
         }
     }
+
+    public void SetLoop(bool loop) => _looping.Loop = loop;
 
     public void SetGain(float gain, int rampMs)
     {

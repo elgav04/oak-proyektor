@@ -57,6 +57,8 @@ internal interface IOutputController
     void ResumeForeground(long order = 0);
     void SeekForeground(long positionMs);
     void SetForegroundVolume(int? clipVolumePct, bool? muted);
+    /// <summary>Bucle del video actual, solo para esta reproducción (v20).</summary>
+    void SetForegroundLoop(bool loop);
     /// <summary>El volumen maestro cambió: recalcula el volumen efectivo del video actual.</summary>
     void ApplyMasterVolume();
     void StopForeground(long order = 0);

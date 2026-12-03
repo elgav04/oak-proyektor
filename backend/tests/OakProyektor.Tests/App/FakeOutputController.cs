@@ -66,6 +66,7 @@ internal sealed class FakeOutputController : IOutputController
     public void ResumeForeground(long order = 0) { Calls.Add("fg.resume"); Orders.Add(order); }
     public void SeekForeground(long positionMs) => Calls.Add($"fg.seek:{positionMs}");
     public void SetForegroundVolume(int? clipVolumePct, bool? muted) => Calls.Add($"fg.volume:{clipVolumePct}:{muted}");
+    public void SetForegroundLoop(bool loop) => Calls.Add($"fg.loop:{loop}");
     public void ApplyMasterVolume() => Calls.Add("fg.master");
     public void StopForeground(long order = 0) { Calls.Add("fg.stop"); Orders.Add(order); }
     public void SilenceForeground(long order = 0) { Calls.Add("fg.silence"); Orders.Add(order); }

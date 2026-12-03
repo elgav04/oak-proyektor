@@ -37,6 +37,54 @@ public class AudioEngineTests : IDisposable
         while (!condition()) { if (DateTime.UtcNow > until) Assert.Fail("la condición no se cumplió a tiempo"); Thread.Sleep(5); }
     }
 
+    // ───────────── bucle (v20) ─────────────
+
+    [Fact]
+    public void SetLoop_changes_the_loop_on_the_fly_without_cutting_the_sound_or_moving_the_position()
+    {
+        Play(loop: false);
+        var pb = _backend.Playbacks.Single();
+        pb.PositionMs = 12_000;
+        var changes = 0; _engine.Changed += () => changes++;
+
+        _engine.SetLoop(true);
+
+        Assert.True(_engine.Snapshot()!.Loop);
+        Assert.True(pb.Loop);
+        Assert.Equal(1, changes);   // el estado confirmado cambió: el panel lo recibe
+        Assert.Equal(AudioTrackPhase.Playing, _engine.Snapshot()!.Phase);
+        Assert.DoesNotContain(pb.Calls, c => c.StartsWith("stop") || c.StartsWith("pause") || c.StartsWith("seek"));
+        Assert.Equal(12_000, _engine.Snapshot()!.PositionMs);
+    }
+
+    [Fact]
+    public void SetLoop_to_the_same_value_or_without_a_track_does_nothing()
+    {
+        var changes = 0; _engine.Changed += () => changes++;
+        _engine.SetLoop(true);                 // sin pista
+        Assert.Equal(0, changes);
+        Play(loop: true);
+        changes = 0;
+        _engine.SetLoop(true);                 // ya estaba así
+        Assert.Equal(0, changes);
+        Assert.DoesNotContain(_backend.Playbacks.Single().Calls, c => c.StartsWith("loop"));
+    }
+
+    [Fact]
+    public void The_loop_chosen_while_playing_survives_pause_silence_and_reopening_after_losing_the_device()
+    {
+        _settings = _settings with { ChurchDeviceId = Usb.Id, ChurchDeviceName = Usb.Name };
+        Play(loop: false);
+        _engine.SetLoop(true);
+        _engine.Pause(2, 0);
+        Assert.True(_engine.Snapshot()!.Loop);          // pausar no lo cambia
+        _engine.StopAllNow(3);
+        Assert.True(_engine.Snapshot()!.Loop);          // «Silencio» tampoco
+        _ = _engine.Resume(4, 0);
+        WaitFor(() => _backend.Opened.Count >= 1);
+        Assert.True(_engine.Snapshot()!.Loop);
+    }
+
     // ───────────── dispositivo ─────────────
 
     [Fact]

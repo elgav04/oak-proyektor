@@ -78,7 +78,7 @@ function Row({ item, index, total, selected, disabled, bibles, editor }: RowProp
             </select>
           </label>
           <label className="flex items-center gap-1">Al terminar
-            <select className="rounded border px-1 py-0.5" aria-label={`Al terminar ${item.title}`} value={item.onEnd ?? "BACK"} disabled={disabled} onChange={(ev) => { editor.setMediaOptions(item.id, { onEnd: ev.target.value === "STAY" ? "STAY" : ev.target.value === "NEXT" ? "NEXT" : "BACK" }); }}>
+            <select className="rounded border px-1 py-0.5" aria-label={`Al terminar ${item.title}`} value={item.onEnd ?? "BACK"} disabled={disabled || item.loop} onChange={(ev) => { editor.setMediaOptions(item.id, { onEnd: ev.target.value === "STAY" ? "STAY" : ev.target.value === "NEXT" ? "NEXT" : "BACK" }); }}>
               <option value="BACK">volver a lo anterior</option>
               <option value="STAY">quedarse</option>
               <option value="NEXT">seguir con el siguiente</option>
@@ -88,7 +88,8 @@ function Row({ item, index, total, selected, disabled, bibles, editor }: RowProp
             <input type="checkbox" aria-label={`Repetir ${item.title}`} checked={item.loop} disabled={disabled} onChange={(ev) => { editor.setMediaOptions(item.id, { loop: ev.target.checked }); }} />
             Repetir
           </label>
-          {item.onEnd === "NEXT" && <span className="text-xs text-neutral-600">«Seguir» lo hace este panel: si el panel se atasca, el medio se queda al terminar.</span>}
+          {item.loop && <span className="text-xs font-semibold text-amber-900" data-testid="loop-overrides-end">Con «Repetir» el medio no termina: «Al terminar» no se aplica{item.onEnd === "NEXT" ? " (se conserva «seguir con el siguiente» por si quitas el bucle)" : ""}.</span>}
+          {!item.loop && item.onEnd === "NEXT" && <span className="text-xs text-neutral-600">«Seguir» lo hace este panel: si el panel se atasca, el medio se queda al terminar.</span>}
         </div>
       )}
       {item.itemType === "note" && item.note && <p className="pl-9 text-sm text-neutral-700">{item.note}{item.clearOnActivate ? "  ·  limpia la pantalla al activarla" : ""}</p>}
@@ -166,13 +167,13 @@ function MediaAdder({ editor, disabled }: { editor: ListEditor; disabled: boolea
         </select>
       </label>
       <label className="flex flex-col text-sm">Al terminar
-        <select className="h-9 rounded border-2 px-1" aria-label="Al terminar el medio nuevo" value={onEnd} onChange={(ev) => { setOnEnd(ev.target.value === "STAY" ? "STAY" : ev.target.value === "NEXT" ? "NEXT" : "BACK"); }}>
+        <select className="h-9 rounded border-2 px-1" aria-label="Al terminar el medio nuevo" value={onEnd} disabled={loop} onChange={(ev) => { setOnEnd(ev.target.value === "STAY" ? "STAY" : ev.target.value === "NEXT" ? "NEXT" : "BACK"); }}>
           <option value="BACK">volver a lo anterior</option>
           <option value="STAY">quedarse</option>
           <option value="NEXT">seguir con el siguiente</option>
         </select>
       </label>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" aria-label="Repetir el medio nuevo" checked={loop} onChange={(ev) => { setLoop(ev.target.checked); }} /> Repetir</label>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" aria-label="Repetir el medio nuevo" checked={loop} onChange={(ev) => { setLoop(ev.target.checked); }} /> Repetir{loop && <span className="text-xs font-semibold text-amber-900">  «Al terminar» no se aplica con «Repetir»</span>}</label>
       <div className="flex gap-2">
         <Button type="button" size="sm" variant="outline" disabled={disabled || mediaId === null} onClick={() => { add("end"); }}>+ al final</Button>
         <Button type="button" size="sm" variant="outline" disabled={disabled || mediaId === null} onClick={() => { add("after"); }}>+ después</Button>

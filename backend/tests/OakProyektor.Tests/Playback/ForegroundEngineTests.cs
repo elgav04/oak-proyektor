@@ -26,6 +26,21 @@ public class ForegroundEngineTests
     }
 
     [Fact]
+    public void SetLoop_changes_only_the_loop_of_the_current_video_and_never_its_phase_or_position()
+    {
+        Play();
+        var before = _state.Foreground!;
+        Assert.False(before.Loop);
+
+        _state = ForegroundEngine.SetLoop(_state, true);
+        Assert.Equal(before with { Loop = true }, _state.Foreground);   // nada más cambió (fase, volumen, búsqueda)
+
+        var same = ForegroundEngine.SetLoop(_state, true);
+        Assert.Same(_state, same);                                       // sin cambio no se publica nada nuevo
+        Assert.Null(ForegroundEngine.SetLoop(OutputState.Initial, true).Foreground);   // sin video no hace nada
+    }
+
+    [Fact]
     public void The_background_is_asked_to_pause_only_when_the_setting_is_on_AND_the_video_covers_everything()
     {
         Assert.False(Play().State.Foreground!.PauseBackground);   // apagado por defecto: el fondo no se toca

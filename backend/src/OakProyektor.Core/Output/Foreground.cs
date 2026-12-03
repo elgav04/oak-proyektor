@@ -122,6 +122,10 @@ public sealed class ForegroundEngine
             ? state.WithForeground(fg with { ClipVolumePct = clipPct ?? fg.ClipVolumePct, VolumePct = ForegroundMedia.Effective(clipPct ?? fg.ClipVolumePct, masterPct), Muted = muted ?? fg.Muted })
             : state;
 
+    /// <summary>Activa o quita el bucle del video actual (solo esta reproducción). Si ya terminó y se quedó en su último fotograma, no lo reinicia: el operador pulsa reproducir.</summary>
+    public static OutputState SetLoop(OutputState state, bool loop) =>
+        state.Foreground is { } fg && fg.Loop != loop ? state.WithForeground(fg with { Loop = loop }) : state;
+
     /// <summary>El volumen maestro cambió: recalcula el efectivo del clip actual.</summary>
     public static OutputState ApplyMaster(OutputState state, int masterPct) =>
         state.Foreground is { } fg ? state.WithForeground(fg with { VolumePct = ForegroundMedia.Effective(fg.ClipVolumePct, masterPct) }) : state;

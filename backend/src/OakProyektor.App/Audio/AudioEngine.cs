@@ -239,6 +239,21 @@ internal sealed class AudioEngine : IDisposable
         Raise();
     }
 
+    /// <summary>
+    /// Activa o quita el bucle de la pista actual (solo esta reproducción). Sobre la marcha: no corta el sonido. Se conserva si el dispositivo se pierde y la pista se reabre (usa <c>_loop</c>).
+    /// Sin pista, no hace nada.
+    /// </summary>
+    public void SetLoop(bool loop)
+    {
+        lock (_gate)
+        {
+            if (!_hasTrack || _loop == loop) return;
+            _loop = loop;
+            try { _pb?.SetLoop(loop); } catch (Exception ex) { _logger.LogWarning(ex, "No se pudo cambiar el bucle de la pista {MediaId}", _mediaId); }
+        }
+        Raise();
+    }
+
     /// <summary>El volumen maestro cambió en los ajustes: se aplica ya a la pista que suena.</summary>
     public void ApplyMaster()
     {

@@ -108,6 +108,11 @@ export function createPlaybackBackend(options = {}) {
         if (!state.track) return failed(cmd, "media.nothingPlaying", "No hay ninguna pista cargada.");
         state.track = { ...state.track, phase: "playing" };
         return confirmAudio();
+      case "media.setLoop":
+        if (p.target === "foreground") { if (!state.foreground) return; state.foreground = { ...state.foreground, loop: p.loop }; return confirm(); }
+        if (!state.track) return;
+        state.track = { ...state.track, loop: p.loop };
+        return confirmAudio();
       case "media.stop":
         if (p.target === "foreground") { state.foreground = null; return confirm(); }
         state.track = null;

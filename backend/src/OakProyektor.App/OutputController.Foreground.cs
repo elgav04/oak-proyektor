@@ -67,6 +67,12 @@ internal sealed partial class OutputController
         Publish();
     }
 
+    public void SetForegroundLoop(bool loop)
+    {
+        lock (_gate) _state = ForegroundEngine.SetLoop(_state, loop);
+        Publish();
+    }
+
     /// <summary>El volumen maestro cambió en los ajustes: recalcula el efectivo del video actual.</summary>
     public void ApplyMasterVolume()
     {

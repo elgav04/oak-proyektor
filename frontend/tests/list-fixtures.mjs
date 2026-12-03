@@ -285,6 +285,10 @@ export function createListBackend(options = {}) {
       case "media.stop":
         if (cmd.payload.target === "foreground") { state.foreground = null; confirm(); } else { state.track = null; confirmAudio(); }
         return;
+      case "media.setLoop":   // solo la reproducción ACTUAL: nunca toca la lista guardada
+        if (cmd.payload.target === "foreground") { if (state.foreground) { state.foreground = { ...state.foreground, loop: cmd.payload.loop }; confirm(); } }
+        else if (state.track) { state.track = { ...state.track, loop: cmd.payload.loop }; confirmAudio(); }
+        return;
       case "playlist.create": case "playlist.update": case "playlist.addItem": case "playlist.moveItem": case "playlist.removeItem": case "playlist.updateItem": case "playlist.duplicate": case "playlist.delete":
         return handleWrite(cmd);
       default: return;
@@ -321,7 +325,7 @@ export function createListBackend(options = {}) {
     /** El video o la pista TERMINÓ (lo que haría el backend): `back` lo quita, `stay` y `next` lo dejan terminado; con `next` y origen avisa al panel (`media.ended`). */
     endMedia: (target) => {
       const cur = target === "foreground" ? state.foreground : state.track;
-      if (!cur) return;
+      if (!cur || cur.loop) return;   // un medio en bucle nunca termina (el backend real tampoco recibe «ended»)
       if (target === "foreground") { state.foreground = cur.onEnd === "back" ? null : { ...cur, phase: "ended" }; confirm(); }
       else { state.track = { ...cur, phase: "ended" }; confirmAudio(); }
       if (cur.onEnd === "next" && cur.origin) event("media.ended", { target, mediaId: cur.mediaId, origin: cur.origin });

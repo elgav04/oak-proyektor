@@ -41,6 +41,8 @@ export interface PlaybackController {
   seekNow(target: PlaybackTarget, positionMs: number): void;
   setClipVolume(target: PlaybackTarget, volumePct: number): void;
   setMuted(muted: boolean): void;
+  /** Bucle de la reproducción ACTUAL (solo esa: no cambia el valor guardado del elemento de la lista). Lo que se ve lo decide el estado que confirma el backend. */
+  setLoop(target: PlaybackTarget, loop: boolean): void;
   /** «Silencio»: calla las pistas y pausa el video. Solo calla. Es el mismo mensaje que el atajo de respaldo de la salida. */
   silence(): void;
   setMasterVolume(volumePct: number): void;
@@ -122,6 +124,7 @@ export function createPlaybackController(options: PlaybackControllerOptions): Pl
     seekNow(target, positionMs) { seekSender[target].now(Math.max(0, Math.round(positionMs))); },
     setClipVolume(target, volumePct) { volumeSender[target].push(clampPct(volumePct)); },
     setMuted(muted) { api.send("media.setVolume", { target: "foreground", volumePct: null, muted }); },
+    setLoop(target, loop) { api.send("media.setLoop", { target, loop }); },
     silence() { api.send("media.stopAll", {}); },
     setMasterVolume(volumePct) { masterSender.push(clampPct(volumePct)); },
     setDevice(deviceId) { api.send("audio.setDevice", { deviceId }); },

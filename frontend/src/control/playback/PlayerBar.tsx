@@ -75,6 +75,18 @@ export function PlayerBar({ controller, connected, output }: { controller: Playb
     </div>
   );
 
+  // El estado del bucle es el que CONFIRMA el backend (`fg.loop`, `track.loop`): el botón nunca se marca por lo que el panel «recuerda». Es solo para esta reproducción.
+  const loopButton = (target: PlaybackTarget, on: boolean) => (
+    <Button
+      size="sm" variant={on ? "default" : "outline"} aria-pressed={on} disabled={!connected} data-testid={`player-loop-${target}`}
+      aria-label={target === "foreground" ? "Repetir el video" : "Repetir la pista"}
+      title={on ? "En bucle: se repite hasta que lo quites (solo esta reproducción; no cambia lo guardado en la lista)" : "Repetir en bucle (solo esta reproducción; no cambia lo guardado en la lista)"}
+      onClick={() => { controller.setLoop(target, !on); }}
+    >
+      🔁 Repetir
+    </Button>
+  );
+
   return (
     <section aria-label="Reproductor" data-testid="player-bar" className="flex flex-col gap-2 rounded-lg border-2 p-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -119,8 +131,10 @@ export function PlayerBar({ controller, connected, output }: { controller: Playb
       {fg && (
         <div className="flex flex-wrap items-center gap-3 rounded-md border p-2" data-testid="player-foreground">
           <Badge tone={status.kind === "onScreen" ? "green" : status.kind === "hidden" ? "amber" : "grey"}>{foregroundBadge(status)}</Badge>
+          {fg.loop && <span className="shrink-0 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-bold text-sky-900" data-testid="player-loop-badge-foreground">EN BUCLE</span>}
           <span className="max-w-56 truncate font-semibold" title={fg.fileName}>🎬 {fg.fileName}</span>
           {transport("foreground", status.kind === "onScreen", true, fgHidden, fgHidden ? "La salida no muestra el video ahora (Negro, Texto limpio, Logo o en pausa): vuelve a «En vivo»" : "Reproducir")}
+          {loopButton("foreground", fg.loop)}
           <SeekBar
             label="Posición del video" positionMs={fgProgress?.positionMs ?? 0} durationMs={fgDuration} disabled={!connected}
             onSeek={(ms) => { controller.seek("foreground", ms); }} onCommit={(ms) => { controller.seekNow("foreground", ms); }}
@@ -133,8 +147,10 @@ export function PlayerBar({ controller, connected, output }: { controller: Playb
       {track && (
         <div className="flex flex-wrap items-center gap-3 rounded-md border p-2" data-testid="player-track">
           <Badge tone={track.phase === "playing" ? "green" : track.phase === "deviceLost" || track.phase === "error" ? "red" : "grey"}>{TRACK_PHASE_LABEL[track.phase]}</Badge>
+          {track.loop && <span className="shrink-0 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-bold text-sky-900" data-testid="player-loop-badge-track">EN BUCLE</span>}
           <span className="max-w-56 truncate font-semibold" title={s.trackName ?? ""}>♪ {s.trackName ?? "Pista"}</span>
           {transport("track", track.phase === "playing", true, false, track.phase === "deviceLost" ? "Reanudar por el dispositivo de la iglesia (si está conectado)" : "Reproducir")}
+          {loopButton("track", track.loop)}
           <SeekBar
             label="Posición de la pista" positionMs={trackPos} durationMs={trackDuration} disabled={!connected}
             onSeek={(ms) => { controller.seek("track", ms); }} onCommit={(ms) => { controller.seekNow("track", ms); }}

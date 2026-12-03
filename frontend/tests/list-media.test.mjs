@@ -109,6 +109,34 @@ test("«seguir con el siguiente»: al terminar el video el PANEL activa el sigui
   m.controller.dispose();
 });
 
+test("BUCLE manda sobre «seguir»: con Repetir el video no termina ni encadena; al quitar el bucle desde el reproductor «seguir» vuelve a valer, y la lista guardada NO cambia", async () => {
+  const m = await make((A, B) => [{ song: A.id }, { media: 12, onEnd: "NEXT", loop: true }, { song: B.id }]);
+  go(m, 1);
+  await until(() => m.b.state.foreground);
+  const p = m.plays()[0].payload;
+  assert.deepEqual([p.loop, p.onEnd], [true, "next"], "se reproduce con el bucle del elemento y conserva «seguir»");
+
+  m.b.endMedia("foreground");   // en bucle nunca termina
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(m.shows().length, 0, "con bucle no se encadenó");
+
+  m.controller.dispose();
+  // El operador quita el bucle en el reproductor (media.setLoop): solo cambia lo que suena ahora.
+  const m2 = await make((A, B) => [{ song: A.id }, { media: 12, onEnd: "NEXT", loop: true }, { song: B.id }]);
+  go(m2, 1);
+  await until(() => m2.b.state.foreground);
+  m2.b.client.send("media.setLoop", { target: "foreground", loop: false });
+  await until(() => m2.b.state.foreground?.loop === false);
+  m2.b.endMedia("foreground");
+  await until(() => m2.shows().length === 1);
+  assert.equal(m2.shows()[0].payload.origin.itemId, 3, "sin bucle, «seguir» pasó a la canción B");
+  assert.equal(m2.b.sent("playlist.updateItem").length, 0, "cambiar el bucle en el reproductor no escribe en la lista");
+  assert.equal(m2.b.writes.length, 0);
+  const item = m2.b.lists.get(m2.list.id).items.find((i) => i.mediaId === 12);
+  assert.equal(item.loop, true, "el valor guardado del elemento sigue siendo «repetir»");
+  m2.controller.dispose();
+});
+
 test("«seguir» con una CANCION en pantalla debajo (el caso real: el texto anterior sigue bajo el video): el panel igual encadena, porque el video sigue siendo lo que se ve", async () => {
   const m = await make();
   go(m, 0);   // canción A en pantalla

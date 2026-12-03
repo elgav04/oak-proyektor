@@ -337,7 +337,7 @@ export function App() {
 
       {tab === "presentations" && <PresentationsTab controller={presentationsController} connected={connected} output={output} />}
 
-      {tab === "media" && <MediaTab controller={getMediaController()} connected={connected} onPlay={(item, startNow) => { getPlaybackController().playItem(item, { startNow }); }} />}
+      {tab === "media" && <MediaTab controller={getMediaController()} connected={connected} onPlay={(item, startNow, loop) => { getPlaybackController().playItem(item, { startNow, loop: loop === true }); }} />}
 
       {tab === "diagnostics" && <Diagnostics />}
 

@@ -27,6 +27,12 @@ public sealed record MediaSeekPayload(PlaybackTarget Target, long PositionMs);
 /// <summary><c>media.setVolume</c>: el volumen del CLIP (0–100; el maestro se aplica aparte) y, para el video, silenciarlo. Un campo nulo no cambia.</summary>
 public sealed record MediaSetVolumePayload(PlaybackTarget Target, int? VolumePct, bool? Muted);
 
+/// <summary>
+/// <c>media.setLoop</c> (v20): activa o quita el bucle de la reproducción ACTUAL (video en primer plano o pista). Solo vale para esa reproducción: no se guarda en el elemento de la lista ni en la biblioteca.
+/// El estado confirmado (<c>foreground.loop</c>, <c>audio.track.loop</c>) es lo que dibuja el panel.
+/// </summary>
+public sealed record MediaSetLoopPayload(PlaybackTarget Target, bool Loop);
+
 /// <summary>Estado que la salida informa del video en primer plano.</summary>
 public enum ReportedPlayback
 {

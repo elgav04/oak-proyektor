@@ -189,6 +189,7 @@ public partial class ProtocolFormatTests
         new(typeof(MediaTransportPayload), "MediaTransportPayload", Direction.ToBackend),
         new(typeof(MediaSeekPayload), "MediaSeekPayload", Direction.ToBackend),
         new(typeof(MediaSetVolumePayload), "MediaSetVolumePayload", Direction.ToBackend),
+        new(typeof(MediaSetLoopPayload), "MediaSetLoopPayload", Direction.ToBackend),
         new(typeof(MediaReportProgressPayload), "MediaReportProgressPayload", Direction.ToBackend),
         new(typeof(MediaProgressPayload), "MediaProgressPayload", Direction.FromBackend),
         new(typeof(MediaPlaybackFailedPayload), "MediaPlaybackFailedPayload", Direction.FromBackend),
@@ -246,7 +247,7 @@ public partial class ProtocolFormatTests
     {
         [18] = "31b03b84b856fb7d47e5e495fcba46a5f108b4b0ccd3ca83b6a4b5d33fcbd5da",
         [19] = "a5a6090abfd9b3b61468d091f6956c720774e5dd6a0610135134989daf065e9e",
-        [20] = "7b5128f71235b471a166b0540522595735bc8642b1c512a8c77c34afa4e8928b",     // PROVISIONAL mientras se completa la v20 (aún no publicada): se vuelve a fijar en cada paso hasta cerrar la etapa
+        [20] = "49034366b6c8abaa179dc9766eaedf3ed3a0c25fa1edce3cf3ab343f37c46b6a",     // PROVISIONAL mientras se completa la v20 (aún no publicada): se vuelve a fijar en cada paso hasta cerrar la etapa
         [3] = "efee82b9a3b116fe10d0d29f9bc49cc8e4b5c70be8636fbe26a5986846b94d0b",
         [4] = "2acd299b86c38d491db90fe708f4ab670a8a583ba376229ceda88a8440ae8318",
         [5] = "23f336405eb149dc5492da3c76522deab42c4c39bc1db04863c4096c6201998e",

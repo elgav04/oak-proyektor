@@ -31,6 +31,8 @@ internal interface IAudioPlayback : IDisposable
     void Seek(long positionMs);
     /// <summary>Ganancia de 0 a 1 (clip × maestro), alcanzada en <paramref name="rampMs"/> ms.</summary>
     void SetGain(float gain, int rampMs);
+    /// <summary>Activa o quita el bucle sobre la marcha (sin cortar el sonido ni mover la posición).</summary>
+    void SetLoop(bool loop);
     /// <summary>Fundido de salida y liberación (la pista no se puede volver a usar).</summary>
     void Stop(int fadeMs);
     /// <summary>Terminó sola o falló; NO se avisa de un <see cref="Stop"/>/<see cref="IDisposable.Dispose"/> pedidos por el llamador. Puede llegar en cualquier hilo.</summary>

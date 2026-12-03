@@ -37,6 +37,8 @@ public static class IpcPriority
         envelope.Kind == IpcKind.Command && envelope.Type is IpcTypes.OutputSetMaster or IpcTypes.OutputRecover or IpcTypes.AlertShow or IpcTypes.AlertHide
             // Pausar, detener y «Silencio» nunca esperan (solo tocan memoria). Las órdenes de reproducción que viajan por otros carriles se ordenan por su número de llegada (TransportOrder).
             or IpcTypes.MediaPause or IpcTypes.MediaStop or IpcTypes.MediaStopAll
+            // Activar o quitar el bucle solo cambia una bandera en memoria: no espera detrás de un «reproducir» que abre un dispositivo.
+            or IpcTypes.MediaSetLoop
             // Cancelar una importación de presentación solo activa una bandera (el conversor se mata dentro del hilo de la importación): nunca espera.
             or IpcTypes.PresentationCancelImport;
 

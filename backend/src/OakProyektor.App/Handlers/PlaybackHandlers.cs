@@ -132,6 +132,18 @@ internal sealed class MediaSetVolumeHandler(IOutputController output, IAudioServ
     }
 }
 
+internal sealed class MediaSetLoopHandler(IOutputController output, IAudioService audio) : IIpcHandler
+{
+    public string Kind => IpcKind.Command;
+    public string Type => IpcTypes.MediaSetLoop;
+    public Task<object?> HandleAsync(IpcEnvelope request, CancellationToken cancellationToken)
+    {
+        var r = request.GetPayload<MediaSetLoopPayload>();
+        if (r.Target == PlaybackTarget.Foreground) output.SetForegroundLoop(r.Loop); else audio.SetTrackLoop(r.Loop);
+        return Task.FromResult<object?>(null);
+    }
+}
+
 internal sealed class MediaStopHandler(IOutputController output, IAudioService audio) : IIpcHandler
 {
     public string Kind => IpcKind.Command;

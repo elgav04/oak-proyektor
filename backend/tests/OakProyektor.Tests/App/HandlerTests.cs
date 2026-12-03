@@ -102,7 +102,7 @@ public class HandlerTests
             new MediaSetBackgroundHandler(media, mediaStorage, new PhysicalMediaFileSystem(), output),
             // Reproducción y audio (v18): un servicio de audio de mentira y un enumerador simulado.
             new MediaPlayHandler(media, mediaStorage, new PhysicalMediaFileSystem(), output, audio, new InMemorySettings()), new MediaPauseHandler(output, audio), new MediaResumeHandler(output, audio),
-            new MediaSeekHandler(output, audio), new MediaSetVolumeHandler(output, audio), new MediaStopHandler(output, audio), new MediaStopAllHandler(output, audio), new MediaReportProgressHandler(output),
+            new MediaSeekHandler(output, audio), new MediaSetVolumeHandler(output, audio), new MediaSetLoopHandler(output, audio), new MediaStopHandler(output, audio), new MediaStopAllHandler(output, audio), new MediaReportProgressHandler(output),
             new AudioGetStateHandler(audio), new AudioSetDeviceHandler(new InMemorySettings(), audio, new OakProyektor.Tests.Playback.FakeDeviceEnumerator()),
             new AudioSetMasterVolumeHandler(new InMemorySettings(), audio, output), new AudioSetSettingsHandler(new InMemorySettings(), audio, output), new AudioTestHandler(audio),
             // Presentaciones (v20)
@@ -147,7 +147,7 @@ public class HandlerTests
         // Los comandos llegaron a su handler (si faltara uno, el despachador solo lo registraría y no quedaría la llamada).
         Assert.Equal(["open:auto", "close", "master:Live", "pause:Manual", "background:Color", "showContent:1:400", "clearContent:400", "retryBackground", "backgroundFailure:UnsupportedFormat:file:///x", "settingsChanged", "settingsChanged", "settingsChanged", "settingsChanged", "hideAlert",
             // v18: pausar, reanudar, buscar, volumen, detener, «Silencio» y el informe de avance llegan al controlador; ajustar el volumen maestro o los ajustes también lo avisa.
-            "fg.pause", "fg.resume", "fg.seek:0", "fg.volume::", "fg.stop", "fg.silence", "fg.progress:Playing", "fg.master", "fg.master"], output.Calls);
+            "fg.pause", "fg.resume", "fg.seek:0", "fg.volume::", "fg.stop", "fg.silence", "fg.loop:False", "fg.progress:Playing", "fg.master", "fg.master"], output.Calls);
     }
 
     [Fact]

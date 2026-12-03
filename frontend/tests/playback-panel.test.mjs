@@ -205,6 +205,75 @@ test("la barra muestra SIEMPRE por dónde sale cada audio y «Silencio» manda e
   controller.dispose();
 });
 
+test("BUCLE: el botón «Repetir» y la insignia «EN BUCLE» salen del estado que CONFIRMA el backend; el clic solo manda media.setLoop (video y pista)", async () => {
+  const { backend, controller } = await setup();
+  const video = backend.seedMedia({ name: "Video de prueba", kind: "video" });
+  const audio = backend.seedMedia({ name: "Pista de prueba", kind: "audio" });
+  controller.playItem(video); controller.playItem(audio, { startNow: true });
+  await settle();
+  const m = mount(controller, backend.output());
+  await m.render(); await settle();
+  const fgBtn = () => m.q('[data-testid="player-loop-foreground"]');
+  const trBtn = () => m.q('[data-testid="player-loop-track"]');
+  assert.equal(fgBtn().getAttribute("aria-pressed"), "false");
+  assert.equal(m.q('[data-testid="player-loop-badge-foreground"]'), null);
+
+  await m.click(fgBtn());
+  assert.deepEqual(backend.sent("media.setLoop").map((c) => c.payload), [{ target: "foreground", loop: true }]);
+  await m.render(backend.output());
+  assert.equal(fgBtn().getAttribute("aria-pressed"), "true");
+  assert.match(m.q('[data-testid="player-loop-badge-foreground"]').textContent, /EN BUCLE/);
+
+  await m.click(trBtn());
+  assert.deepEqual(backend.sent("media.setLoop").map((c) => c.payload).at(-1), { target: "track", loop: true });
+  await settle(); await m.render(backend.output());
+  assert.equal(trBtn().getAttribute("aria-pressed"), "true");
+  assert.match(m.q('[data-testid="player-loop-badge-track"]').textContent, /EN BUCLE/);
+
+  // Quitar: el siguiente clic manda loop:false y la insignia desaparece solo cuando el backend lo confirma.
+  await m.click(fgBtn());
+  assert.deepEqual(backend.sent("media.setLoop").at(-1).payload, { target: "foreground", loop: false });
+  await m.render(backend.output());
+  assert.equal(m.q('[data-testid="player-loop-badge-foreground"]'), null);
+  controller.dispose();
+});
+
+test("BUCLE: el panel no recuerda nada: si el backend NO confirma, el botón no cambia; tras recargar el panel el estado vuelve del backend", async () => {
+  const { backend, controller } = await setup();
+  const video = backend.seedMedia({ name: "Video de prueba", kind: "video" });
+  controller.playItem(video, { loop: true });
+  await settle();
+  const m = mount(controller, backend.output());
+  await m.render(); await settle();
+  assert.equal(m.q('[data-testid="player-loop-foreground"]').getAttribute("aria-pressed"), "true", "arrancó con bucle: lo dice el estado confirmado");
+  // Un clic cuya confirmación aún no llegó: el botón no se mueve por su cuenta (se sigue pintando el último estado confirmado).
+  const stale = structuredClone(backend.output());
+  await m.click(m.q('[data-testid="player-loop-foreground"]'));
+  await m.render(stale);
+  assert.equal(m.q('[data-testid="player-loop-foreground"]').getAttribute("aria-pressed"), "true");
+  await m.render(backend.output());   // y cuando llega lo confirmado, cambia
+  assert.equal(m.q('[data-testid="player-loop-foreground"]').getAttribute("aria-pressed"), "false");
+  controller.dispose();
+});
+
+test("BUCLE: cambiarlo desde el reproductor NO toca la lista (ningún playlist.* sale) y «Repetir» de la biblioteca solo vale para esa reproducción", async () => {
+  const { backend, controller } = await setup();
+  const video = backend.seedMedia({ name: "Video de prueba", kind: "video" });
+  controller.playItem(video, { loop: true });   // lo que hace la biblioteca con «Repetir al reproducir»
+  await settle();
+  assert.equal(backend.sent("media.play").at(-1).payload.loop, true);
+  controller.setLoop("foreground", false);
+  await settle();
+  assert.equal(backend.sent("media.setLoop").length, 1);
+  assert.equal(backend.sent("media.setLoop")[0].payload.loop, false);
+  const other = backend.sent("media.play").length;
+  controller.playItem(video);   // la siguiente reproducción desde la biblioteca, sin marcar «Repetir»
+  await settle();
+  assert.equal(backend.sent("media.play").at(-1).payload.loop, false, "el bucle de la vez anterior no se arrastra");
+  assert.equal(backend.sent("media.play").length, other + 1);
+  controller.dispose();
+});
+
 test("AVISO VISIBLE si el dispositivo de la iglesia no es el predeterminado de Windows, y otro si Windows lo cambia durante el servicio (con «Entendido»)", async () => {
   const { backend, controller } = await setup({ settings: { churchDeviceId: USB.id, churchDeviceName: USB.name }, defaultId: USB.id });
   const m = mount(controller, backend.output());

@@ -202,6 +202,25 @@ test("al terminar (sin bucle) informa «ended» UNA vez; con bucle no", () => {
   assert.equal(b.reports.filter((r) => r.state === "ended").length, 0);
 });
 
+test("el bucle se puede activar y quitar SOBRE LA MARCHA (mismo nodo, sin reiniciar): sin bucle termina y lo informa; con bucle no", () => {
+  const { player, videos, reports } = setup();
+  player.apply(spec("f1"), true);
+  const [v] = videos();
+  fire(v, "loadeddata");
+  v.currentTime = 12;
+  player.apply(spec("f1", { loop: true }), true);   // el operador activa «Repetir» a mitad
+  assert.equal(videos().length, 1, "el mismo elemento");
+  assert.equal(v.loop, true);
+  assert.equal(v.currentTime, 12, "no se reinicia ni se mueve");
+  fire(v, "ended");
+  assert.equal(reports.filter((r) => r.state === "ended").length, 0, "con bucle no informa fin");
+  player.apply(spec("f1", { loop: false }), true);  // y lo quita
+  assert.equal(v.loop, false);
+  assert.equal(v.currentTime, 12);
+  fire(v, "ended");
+  assert.equal(reports.filter((r) => r.state === "ended").length, 1, "sin bucle el fin sí se informa (así «Seguir» vuelve a valer)");
+});
+
 test("los fallos duros informan su código y dejan de mostrar el video (nunca negro ni congelado)", () => {
   for (const [code, expected] of [[4, "unsupportedFormat"], [3, "decodeError"], [2, "readError"]]) {
     const { player, videos, reports, boxes } = setup();

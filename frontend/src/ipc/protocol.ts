@@ -148,6 +148,7 @@ export const MESSAGE_CATALOG = [
   { type: "media.resume", kind: "command" },
   { type: "media.seek", kind: "command" },
   { type: "media.setVolume", kind: "command" },
+  { type: "media.setLoop", kind: "command" },
   { type: "media.stop", kind: "command" },
   { type: "media.stopAll", kind: "command" },
   { type: "media.reportProgress", kind: "command" },
@@ -1300,6 +1301,12 @@ export interface MediaSeekPayload {
   positionMs: number;
 }
 
+/** `media.setLoop` (v20): bucle de la reproducción ACTUAL. No se guarda en el elemento de la lista ni en la biblioteca; el estado confirmado es `foreground.loop` / `audio.track.loop`. */
+export interface MediaSetLoopPayload {
+  target: PlaybackTarget;
+  loop: boolean;
+}
+
 /** El volumen del CLIP (0–100; el maestro se aplica aparte) y, para el video, silenciarlo. Un campo nulo no cambia. */
 export interface MediaSetVolumePayload {
   target: PlaybackTarget;
@@ -1655,6 +1662,7 @@ export interface CommandPayloads {
   "media.resume": MediaTransportPayload;
   "media.seek": MediaSeekPayload;
   "media.setVolume": MediaSetVolumePayload;
+  "media.setLoop": MediaSetLoopPayload;
   "media.stop": MediaTransportPayload;
   "media.stopAll": EmptyPayload;
   "media.reportProgress": MediaReportProgressPayload;

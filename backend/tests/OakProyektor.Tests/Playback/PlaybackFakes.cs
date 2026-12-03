@@ -61,6 +61,8 @@ internal sealed class FakePlayback : IAudioPlayback
     public void Pause(int fadeMs) => Calls.Add($"pause:{fadeMs}");
     public void Seek(long positionMs) { PositionMs = positionMs; Calls.Add($"seek:{positionMs}"); }
     public void SetGain(float gain, int rampMs) { Gain = gain; Calls.Add($"gain:{gain:0.00}:{rampMs}"); }
+    public bool Loop { get; private set; }
+    public void SetLoop(bool loop) { Loop = loop; Calls.Add($"loop:{loop}"); }
     public void Stop(int fadeMs) { Calls.Add($"stop:{fadeMs}"); }
     public void Dispose() => Disposed = true;
     public void Raise(PlaybackEndReason reason, string? detail = null) => Ended?.Invoke(reason, detail);
@@ -113,6 +115,7 @@ internal sealed class FakeAudioService : IAudioService
     public void ResumeTrack(long order) => Calls.Add($"resume:{order}");
     public void SeekTrack(long positionMs) => Calls.Add($"seek:{positionMs}");
     public void SetTrackVolume(int volumePct) => Calls.Add($"volume:{volumePct}");
+    public void SetTrackLoop(bool loop) => Calls.Add($"loop:{loop}");
     public void StopTrack(long order) => Calls.Add($"stop:{order}");
     public void SilenceTracks(long order) => Calls.Add($"silence:{order}");
     public void SettingsApplied() => Calls.Add("settingsApplied");
