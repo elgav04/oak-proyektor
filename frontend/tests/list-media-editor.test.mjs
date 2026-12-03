@@ -88,13 +88,22 @@ test("un medio que ya no existe: el backend rechaza añadirlo y el editor lo avi
 test("fondo de canción: uno de la BIBLIOTECA va por media.setBackground (nunca una ruta); uno heredado por ruta sigue yendo por output.setBackground", () => {
   const sent = [];
   const api = { send: (type, payload) => { sent.push([type, payload]); return `c${sent.length}`; } };
-  assert.equal(sendSongBackground(api, { kind: "media", path: null, color: null, muted: true, mediaId: 10 }, 600), "c1");
-  assert.deepEqual(sent[0], ["media.setBackground", { mediaId: 10, muted: true, transitionMs: 600 }]);
-  sendSongBackground(api, { kind: "video", path: "C:\\fondos\\a.mp4", color: null, muted: true, mediaId: null }, 600);
+  assert.equal(sendSongBackground(api, { kind: "media", path: null, color: null, muted: true, mediaId: 10, loop: true }, 600), "c1");
+  assert.deepEqual(sent[0], ["media.setBackground", { mediaId: 10, muted: true, transitionMs: 600, loop: true }]);
+  sendSongBackground(api, { kind: "video", path: "C:\\fondos\\a.mp4", color: null, muted: true, mediaId: null, loop: true }, 600);
   assert.equal(sent[1][0], "output.setBackground");
   assert.equal(sent[1][1].path, "C:\\fondos\\a.mp4");
-  sendSongBackground(api, { kind: "color", path: null, color: "#112233", muted: true, mediaId: null }, 600);
+  sendSongBackground(api, { kind: "color", path: null, color: "#112233", muted: true, mediaId: null, loop: true }, 600);
   assert.deepEqual([sent[2][1].kind, sent[2][1].path], ["color", null]);
+});
+
+test("fondo de canción SIN bucle: el valor guardado de la canción viaja en media.setBackground y en output.setBackground", () => {
+  const sent = [];
+  const api = { send: (type, payload) => { sent.push([type, payload]); return "c"; } };
+  sendSongBackground(api, { kind: "media", path: null, color: null, muted: true, mediaId: 10, loop: false }, 600);
+  sendSongBackground(api, { kind: "video", path: "C:\\fondos\\a.mp4", color: null, muted: true, mediaId: null, loop: false }, 600);
+  assert.equal(sent[0][1].loop, false);
+  assert.equal(sent[1][1].loop, false);
 });
 
 test("no se guarda una canción con «medio de la biblioteca» sin elegir el medio", () => {

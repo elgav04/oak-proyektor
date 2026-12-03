@@ -49,7 +49,7 @@ public sealed record MediaReportProbePayload(long MediaId, bool Ok, long? Durati
 public sealed record MediaSetThumbnailPayload(long MediaId, string JpegBase64);
 
 /// <summary>Usa un video o una imagen de la biblioteca como fondo (el backend resuelve la copia local y la valida: nunca una ruta del cliente).</summary>
-public sealed record MediaSetBackgroundPayload(long MediaId, bool Muted, int TransitionMs);
+public sealed record MediaSetBackgroundPayload(long MediaId, bool Muted, int TransitionMs, bool? Loop = null);
 
 /// <summary>Avance de la importación. <c>ImportId</c> = id del comando <c>media.import</c>. Solo bytes: ni nombres ni rutas.</summary>
 public sealed record MediaImportProgressPayload(string ImportId, string Phase, long DoneBytes, long TotalBytes);

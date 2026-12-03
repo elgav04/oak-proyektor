@@ -78,6 +78,56 @@ public sealed class SongRepositoryTests : IAsyncLifetime
         Assert.Equal(0, await CountAsync("SongRevisions"));   // crear no genera copia previa: no hay estado anterior
     }
 
+    // ───────────────────────────── bucle del video de fondo (v20, migración 16) ─────────────────────────────
+
+    private SongSaveRequest WithBackground(SongBackground? bg, long? id = null, int? expected = null) =>
+        new(id, expected, "Fondo con bucle", null, null, null, null, bg, [new(null, "Verso 1", null, "uno")], [0]);
+
+    [Fact]
+    public async Task The_background_loops_by_default_and_a_video_without_loop_is_saved_and_read_back_for_every_kind_of_video_background()
+    {
+        // Sin decir nada (el valor por defecto del registro): se repite, como siempre.
+        var a = await _repo.SaveAsync(WithBackground(new SongBackground("video", "C:\\fondos\\a.mp4", null, true)), CancellationToken.None);
+        Assert.True((await _repo.GetAsync(a.SongId, CancellationToken.None))!.Background!.Loop);
+
+        // Sin bucle por ruta: se guarda y se lee tal cual.
+        var b = await _repo.SaveAsync(WithBackground(new SongBackground("video", "C:\\fondos\\a.mp4", null, true, null, false)), CancellationToken.None);
+        Assert.False((await _repo.GetAsync(b.SongId, CancellationToken.None))!.Background!.Loop);
+        // El valor se guarda aparte del tipo: un color también lo conserva (si luego se cambia a video, el operador no lo pierde).
+        var d = await _repo.SaveAsync(WithBackground(new SongBackground("color", null, "#102030", true, null, false)), CancellationToken.None);
+        Assert.False((await _repo.GetAsync(d.SongId, CancellationToken.None))!.Background!.Loop);
+    }
+
+    [Fact]
+    public async Task Changing_only_the_loop_is_a_real_change_that_keeps_a_copy_and_restoring_that_copy_brings_the_loop_back()
+    {
+        var created = await _repo.SaveAsync(WithBackground(new SongBackground("video", "C:\\fondos\\a.mp4", null, true, null, true)), CancellationToken.None);
+        var first = (await _repo.GetAsync(created.SongId, CancellationToken.None))!;
+        await _repo.SaveAsync(WithBackground(new SongBackground("video", "C:\\fondos\\a.mp4", null, true, null, false), first.Id, first.Revision), CancellationToken.None);
+        var second = (await _repo.GetAsync(created.SongId, CancellationToken.None))!;
+        Assert.False(second.Background!.Loop);
+        Assert.Equal(1, (await _repo.GetHistoryAsync(created.SongId, CancellationToken.None)).Count);   // la copia previa tenía bucle
+
+        await _repo.RestoreRevisionAsync(created.SongId, null, second.Revision, CancellationToken.None);
+        Assert.True((await _repo.GetAsync(created.SongId, CancellationToken.None))!.Background!.Loop);
+    }
+
+    [Fact]
+    public async Task A_copy_saved_before_the_loop_existed_restores_with_loop_on_and_an_existing_song_keeps_looping_after_the_migration()
+    {
+        var created = await _repo.SaveAsync(WithBackground(new SongBackground("video", "C:\\fondos\\a.mp4", null, true, null, false)), CancellationToken.None);
+        var current = (await _repo.GetAsync(created.SongId, CancellationToken.None))!;
+        await _repo.SaveAsync(WithBackground(null, current.Id, current.Revision), CancellationToken.None);
+        // Una copia vieja: el JSON de antes de la v20 no tiene «loop».
+        await using (var c = await _db.OpenAsync())
+            await c.ExecuteAsync("UPDATE SongRevisions SET Snapshot = json_remove(Snapshot, '$.background.loop') WHERE SongId = @id", new { id = created.SongId });
+        var now = (await _repo.GetAsync(created.SongId, CancellationToken.None))!;
+        await _repo.RestoreRevisionAsync(created.SongId, null, now.Revision, CancellationToken.None);
+        var restored = (await _repo.GetAsync(created.SongId, CancellationToken.None))!;
+        Assert.NotNull(restored.Background);
+        Assert.True(restored.Background!.Loop, "lo que no dice nada se repite, como siempre");
+    }
+
     [Fact]
     public async Task A_missing_song_is_null_and_a_title_only_song_is_allowed()
     {

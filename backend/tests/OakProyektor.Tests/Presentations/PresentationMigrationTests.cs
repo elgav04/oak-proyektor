@@ -161,8 +161,8 @@ public sealed class PresentationMigrationTests : IDisposable
 
         var result = await _db.Initializer.InitializeAsync(CancellationToken.None);
 
-        Assert.Equal((14, 15), (result.FromVersion, result.ToVersion));
-        Assert.Equal([15], result.Applied);
+        Assert.Equal((14, 16), (result.FromVersion, result.ToVersion));   // la 16 (bucle del fondo de canción) se aplica a continuación
+        Assert.Equal([15, 16], result.Applied);
         Assert.NotNull(result.BackupPath);
         await using var d = await _db.OpenAsync();
         var after = await DumpAsync(d, tables);                    // las MISMAS columnas de antes, en TODAS las tablas
@@ -178,7 +178,7 @@ public sealed class PresentationMigrationTests : IDisposable
 
         Assert.Empty(await d.QueryAsync("PRAGMA foreign_key_check"));
         Assert.Equal(1L, await d.ExecuteScalarAsync<long>("PRAGMA foreign_keys"));
-        Assert.Equal(15L, await d.ExecuteScalarAsync<long>("PRAGMA user_version"));
+        Assert.Equal(16L, await d.ExecuteScalarAsync<long>("PRAGMA user_version"));
         Assert.Equal("ok", await d.ExecuteScalarAsync<string>("PRAGMA integrity_check"));
         await using (var fts = d.CreateCommand()) { fts.CommandText = "INSERT INTO VersesFts(VersesFts, rank) VALUES('integrity-check', 1)"; await fts.ExecuteNonQueryAsync(); }   // el FTS de versículos sigue íntegro
     }
@@ -264,7 +264,7 @@ public sealed class PresentationMigrationTests : IDisposable
         List<TableColumns> tables; Dictionary<string, List<string>> afterFirst;
         await using (var c = await _db.OpenAsync()) { tables = await TablesAsync(c); afterFirst = await DumpAsync(c, tables); }
         var second = await _db.Initializer.InitializeAsync(CancellationToken.None);
-        Assert.Equal([15], first.Applied);
+        Assert.Equal([15, 16], first.Applied);
         Assert.Empty(second.Applied);
         Assert.Null(second.BackupPath);   // sin migración pendiente no hay copia
         await using var d = await _db.OpenAsync();
@@ -277,7 +277,7 @@ public sealed class PresentationMigrationTests : IDisposable
         await using (var c = await _db.OpenAsync())
             await new MigrationRunner([.. Embedded.Take(14)], _db.Options, NullLogger<MigrationRunner>.Instance).RunAsync(c, CancellationToken.None);
         var result = await _db.Initializer.InitializeAsync(CancellationToken.None);
-        Assert.Equal([15], result.Applied);
+        Assert.Equal([15, 16], result.Applied);
         await using var d = await _db.OpenAsync();
         Assert.Equal(0L, await d.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM Presentations"));
         Assert.Empty(await d.QueryAsync("PRAGMA foreign_key_check"));
@@ -315,12 +315,12 @@ public sealed class PresentationMigrationTests : IDisposable
             AssertSameRows(before, await DumpAsync(r, tables), "base restaurada");
         }
         await using (var saved = await SqliteConnectionFactory.OpenFileReadOnlyAsync(restored.PreviousSavedAs!, CancellationToken.None))
-            Assert.Equal(15L, await saved.ExecuteScalarAsync<long>("PRAGMA user_version"));   // lo migrado no se perdió: está en el before-restore
+            Assert.Equal(16L, await saved.ExecuteScalarAsync<long>("PRAGMA user_version"));   // lo migrado no se perdió: está en el before-restore
 
         // 3) Y la aplicación puede volver a migrarla con normalidad, con el mismo resultado.
         SqliteConnection.ClearAllPools();
         var again = await _db.Initializer.InitializeAsync(CancellationToken.None);
-        Assert.Equal((14, 15), (again.FromVersion, again.ToVersion));
+        Assert.Equal((14, 16), (again.FromVersion, again.ToVersion));
         await using var d = await _db.OpenAsync();
         AssertSameRows(before, await DumpAsync(d, tables), "re-migrada");
         Assert.Empty(await d.QueryAsync("PRAGMA foreign_key_check"));

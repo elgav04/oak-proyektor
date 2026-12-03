@@ -9,7 +9,7 @@ import { KIND_LABELS, MEDIA_ROW_HEIGHT, canBeBackground, canPlay, formatBytes, f
 const TONE: Record<string, string> = { ok: "bg-green-100 text-green-900", warn: "bg-amber-100 text-amber-900", bad: "bg-red-100 text-red-900", idle: "bg-neutral-200 text-neutral-700" };
 const VIEWPORT = 440;
 
-function Row({ item, controller, folders, connected, muted, onPlay }: { item: MediaItemDto; controller: MediaController; folders: { id: number; name: string }[]; connected: boolean; muted: boolean; onPlay?: (item: MediaItemDto, startNow: boolean) => void }) {
+function Row({ item, controller, folders, connected, muted, bgLoop, onPlay }: { item: MediaItemDto; controller: MediaController; folders: { id: number; name: string }[]; connected: boolean; muted: boolean; bgLoop: boolean; onPlay?: (item: MediaItemDto, startNow: boolean) => void }) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const badge = statusBadge(item);
@@ -57,7 +57,7 @@ function Row({ item, controller, folders, connected, muted, onPlay }: { item: Me
               <Button size="sm" disabled={!connected} title="Reproducir la pista ahora por el dispositivo de la iglesia" onClick={() => { onPlay(item, true); }}>▶ Pista</Button>
             </>
           )}
-          {canBeBackground(item) && <Button size="sm" disabled={!connected} title="Usar como fondo de la salida" onClick={() => { controller.useAsBackground(item, muted); }}>Fondo</Button>}
+          {canBeBackground(item) && <Button size="sm" disabled={!connected} title="Usar como fondo de la salida" onClick={() => { controller.useAsBackground(item, muted, bgLoop); }}>Fondo</Button>}
           <select
             className="h-8 w-28 rounded border-2 px-1 text-sm" aria-label={`Carpeta de ${item.name}`} value={item.folderId ?? ""} disabled={!connected}
             onChange={(e) => { controller.move(item, e.target.value === "" ? null : Number(e.target.value)); }}
@@ -86,6 +86,8 @@ export function MediaTab({ controller, connected, onPlay }: { controller: MediaC
   const [muted, setMuted] = useState(true);
   // Solo estado de VISTA y solo para la próxima reproducción desde aquí; nada se guarda. El bucle que vale una vez sonando es el que confirma el backend (reproductor).
   const [loop, setLoop] = useState(false);
+  // El fondo en bucle es lo habitual (activado por defecto). Sin bucle, un video de fondo se reproduce una vez y se queda en su último fotograma.
+  const [bgLoop, setBgLoop] = useState(true);
   const [folderName, setFolderName] = useState("");
   const [folderEdit, setFolderEdit] = useState<string | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -188,6 +190,10 @@ export function MediaTab({ controller, connected, onPlay }: { controller: MediaC
         <label className="flex cursor-pointer items-center gap-2 text-sm">
           <input type="checkbox" checked={muted} onChange={(e) => { setMuted(e.target.checked); }} /> Fondo en silencio
         </label>
+        <label className="flex cursor-pointer items-center gap-2 text-sm" title="Con el bucle desactivado, un video de fondo se reproduce una vez y se queda en su último fotograma.">
+          <input type="checkbox" data-testid="media-bg-loop" checked={bgLoop} onChange={(e) => { setBgLoop(e.target.checked); }} /> Fondo en bucle
+          {!bgLoop && <span className="text-xs font-semibold text-amber-900" data-testid="media-bg-loop-note">Sin bucle se queda el último fotograma</span>}
+        </label>
         <label className="flex cursor-pointer items-center gap-2 text-sm" title="Solo para lo que reproduzcas ahora con ▶: no se guarda en ninguna lista ni en la biblioteca. También se puede cambiar en el reproductor mientras suena.">
           <input type="checkbox" data-testid="media-loop" checked={loop} onChange={(e) => { setLoop(e.target.checked); }} /> Repetir al reproducir (solo esta vez)
         </label>
@@ -203,7 +209,7 @@ export function MediaTab({ controller, connected, onPlay }: { controller: MediaC
         <div ref={boxRef} className="overflow-y-auto rounded-md border" style={{ height: VIEWPORT }} data-testid="media-list" onScroll={(e) => { setScrollTop(e.currentTarget.scrollTop); }}>
           <ul style={{ height: s.items.length * MEDIA_ROW_HEIGHT, position: "relative" }}>
             <div style={{ position: "absolute", top: range.start * MEDIA_ROW_HEIGHT, left: 0, right: 0 }}>
-              {visible.map((item) => <Row key={item.id} item={item} controller={controller} folders={s.folders} connected={connected} muted={muted} onPlay={onPlay && ((it, startNow) => { onPlay(it, startNow, loop); })} />)}
+              {visible.map((item) => <Row key={item.id} item={item} controller={controller} folders={s.folders} connected={connected} muted={muted} bgLoop={bgLoop} onPlay={onPlay &&((it, startNow) => { onPlay(it, startNow, loop); })} />)}
             </div>
           </ul>
         </div>

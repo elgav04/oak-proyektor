@@ -130,7 +130,7 @@ internal sealed class OutputSetBackgroundHandler(IOutputController output, IMedi
                 }
                 if (!result.IsValid) throw new IpcException("output.mediaRejected", result.Message ?? "Archivo rechazado.");
                 var media = result.Media!;
-                layer = new BackgroundLayer(p.Kind, color, media.Url, media.FileName, p.Muted, p.TransitionMs, media.Removable ? BackgroundLayer.RemovableDriveWarning : null);
+                layer = new BackgroundLayer(p.Kind, color, media.Url, media.FileName, p.Muted, p.TransitionMs, media.Removable ? BackgroundLayer.RemovableDriveWarning : null, 0, p.Loop ?? true);
                 break;
         }
         output.SetBackground(layer);

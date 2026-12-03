@@ -289,6 +289,25 @@ try {
         for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 250; if ([bool](Eval $ows '(() => { const v = document.querySelector("video"); return !!v && v.getAttribute("src").endsWith("b.mp4") && v.readyState >= 2 && v.currentTime > 0.3 && !v.paused; })()')) { $okPause = $true; break } }
         $result["H1 fondo cambiado en pausa (13 s) y reanudado: b.mp4 se reproduce = $okPause; aviso del panel"] = ((Eval $cws $banner) -replace "\s+", " ")
         $result.pauseBackgroundVerdict = if ($okPause) { "OK: el fondo cambiado durante la pausa se ve al reanudar, sin falso fallo" } else { "REVISAR: el fondo cambiado en pausa no se reproduce al reanudar" }
+
+        # v20: fondo SIN bucle. El video (8 s) se reproduce una vez y se queda en su ULTIMO fotograma: sigue visible (no cae al color de reserva), no es un atasco
+        # (esperamos mas que el limite de atasco, 5 s, y la recarga), no se recarga ni avisa, y al reactivar el bucle sobre el mismo medio vuelve a reproducirse sin remontar.
+        [void](Eval $cws $dismiss)
+        Send-Command $cws "output.setBackground" @{ kind = "video"; path = $videos[0]; color = "#102030"; muted = $true; transitionMs = 0; loop = $false }
+        $okNoLoop = $false
+        for ($i = 0; $i -lt 80; $i++) { Start-Sleep -Milliseconds 250; if ([bool](Eval $ows '(() => { const v = document.querySelector("video"); return !!v && v.getAttribute("src").endsWith("a.mp4") && v.readyState >= 2 && v.currentTime > 0.3 && !v.paused && v.loop === false; })()')) { $okNoLoop = $true; break } }
+        $result["fondo sin bucle: arranca con loop=false = $okNoLoop"] = ""
+        Start-Sleep -Seconds 17   # 8 s de video + holgura mayor que el limite de atasco (5 s) y que una recarga
+        $end = Eval $ows 'JSON.stringify((() => { const v = document.querySelector("video"); return { ended: v.ended, paused: v.paused, loop: v.loop, t: +v.currentTime.toFixed(2), d: +v.duration.toFixed(2), opacity: getComputedStyle(v).opacity, videos: document.querySelectorAll("video").length }; })())'
+        $result["fondo sin bucle: tras 17 s"] = $end
+        $e = $end | ConvertFrom-Json
+        $bannerNoLoop = (Eval $cws $banner) -replace "\s+", " "
+        $result["fondo sin bucle: aviso del panel"] = $bannerNoLoop
+        $result.noLoopVerdict = if ($okNoLoop -and $e.ended -and $e.opacity -eq "1" -and $e.videos -eq 1 -and ($e.t -ge ($e.d - 0.5)) -and $bannerNoLoop -eq "") { "OK: sin bucle se queda en el ultimo fotograma, visible, sin aviso ni recarga" } else { "REVISAR: el fondo sin bucle no se quedo en el ultimo fotograma" }
+        Send-Command $cws "output.setBackground" @{ kind = "video"; path = $videos[0]; color = "#102030"; muted = $true; transitionMs = 0; loop = $true }
+        $okAgain = $false
+        for ($i = 0; $i -lt 40; $i++) { Start-Sleep -Milliseconds 250; if ([bool](Eval $ows '(() => { const v = document.querySelector("video"); return !!v && v.loop === true && !v.ended && !v.paused && v.currentTime < v.duration - 0.2; })()')) { $okAgain = $true; break } }
+        $result.reLoopVerdict = if ($okAgain) { "OK: al reactivar el bucle sobre el mismo medio vuelve a reproducirse" } else { "REVISAR: al reactivar el bucle no volvio a reproducirse" }
     }
 
     # ---------------------------------------------------------------- gap

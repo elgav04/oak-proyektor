@@ -60,7 +60,8 @@ export interface MediaController {
   renameFolder(folder: MediaFolderDto, name: string): void;
   deleteFolder(folder: MediaFolderDto): void;
   /** Usa un video o una imagen de la biblioteca como fondo (el backend resuelve la copia local y la valida). */
-  useAsBackground(item: MediaItemDto, muted: boolean): void;
+  /** Usa el medio como fondo; `loop` (v20, por defecto sí) = el video se repite; sin bucle se queda en su último fotograma. */
+  useAsBackground(item: MediaItemDto, muted: boolean, loop?: boolean): void;
   verifyLibrary(): void;
   dismissNotice(): void;
   /** Muestra el elemento que ya existía (duplicado): quita los filtros y busca su nombre. */
@@ -163,7 +164,7 @@ export function createMediaController(options: MediaControllerOptions): MediaCon
       if (store.getState().folder === folder.id) patch({ folder: "all" });
       api.send("media.deleteFolder", { id: folder.id });
     },
-    useAsBackground(item, muted) { api.send("media.setBackground", { mediaId: item.id, muted, transitionMs: 600 }); },
+    useAsBackground(item, muted, loop = true) { api.send("media.setBackground", { mediaId: item.id, muted, transitionMs: 600, loop }); },
     verifyLibrary() { api.send("media.verifyLibrary", {}); },
     dismissNotice() { patch({ notice: null }); },
     showExisting(name) {

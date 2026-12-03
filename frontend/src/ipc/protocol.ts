@@ -233,6 +233,8 @@ export interface BackgroundLayer {
   warning: string | null;
   /** Contador de reintentos del MISMO medio: si sube y ese medio había fallado, la salida lo intenta de nuevo (v9). */
   retry: number;
+  /** v20: el video de fondo se repite. Sin bucle se queda en su ÚLTIMO fotograma (no cae al color de reserva). */
+  loop: boolean;
 }
 
 export interface TextBlock {
@@ -395,6 +397,8 @@ export interface OutputSetBackgroundPayload {
   color: string | null;
   muted: boolean;
   transitionMs: number;
+  /** v20: bucle del video de fondo; omitido o nulo = se repite (como siempre). */
+  loop?: boolean | null;
 }
 
 export interface OutputShowContentPayload {
@@ -768,6 +772,8 @@ export interface SongBackgroundDto {
   color: string | null;
   muted: boolean;
   mediaId: number | null;
+  /** v20: el video de fondo se repite; sin bucle se queda en su último fotograma. */
+  loop: boolean;
 }
 
 /** Una canción de la lista o de una búsqueda; `fragment` (solo en `song.search`) lleva las coincidencias entre « y ». */
@@ -1237,6 +1243,8 @@ export interface MediaSetBackgroundPayload {
   mediaId: number;
   muted: boolean;
   transitionMs: number;
+  /** v20: bucle del video de fondo; omitido o nulo = se repite. */
+  loop?: boolean | null;
 }
 
 /** Avance de la importación (`importId` = id del comando `media.import`). Solo bytes: ni nombres ni rutas. */

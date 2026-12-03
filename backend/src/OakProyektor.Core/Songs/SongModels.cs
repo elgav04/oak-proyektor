@@ -7,7 +7,8 @@ public sealed record SongSection(long Id, string Kind, string Label, string Text
 
 /// <summary>Fondo propio de una canción (opcional). <c>Kind</c>: <c>image</c> | <c>video</c> | <c>color</c>. Sin fondo = no se toca el fondo actual de la salida.</summary>
 /// <summary>Fondo propio de una canción. <c>Kind</c>: <c>image</c> | <c>video</c> | <c>color</c> (por ruta, heredado) | <c>media</c> (v19: un video o una imagen de la biblioteca de medios, por <c>MediaId</c>).</summary>
-public sealed record SongBackground(string Kind, string? Path, string? Color, bool Muted, long? MediaId = null);
+/// <param name="Loop">v20: el video de fondo se repite (por defecto sí). Sin bucle se queda en su último fotograma. Solo importa con un fondo de video.</param>
+public sealed record SongBackground(string Kind, string? Path, string? Color, bool Muted, long? MediaId = null, bool Loop = true);
 
 /// <summary>
 /// Una canción completa. <c>Arrangement</c> son índices (posiciones) en <c>Sections</c>: el orden de reproducción por defecto, con repeticiones.

@@ -46,6 +46,30 @@ public class MediaHandlerTests
     }
 
     [Fact]
+    public async Task The_background_video_loops_unless_the_command_says_otherwise_and_the_loop_reaches_the_layer()
+    {
+        var (d, output, _) = Create();
+        await d.DispatchAsync(Msg("output.setBackground", Video(@"C:\Videos\a.mp4")), CancellationToken.None);                      // sin el campo
+        await d.DispatchAsync(Msg("output.setBackground", Video(@"C:\Videos\a.mp4", ",\"loop\":null")), CancellationToken.None);   // nulo
+        await d.DispatchAsync(Msg("output.setBackground", Video(@"C:\Videos\a.mp4", ",\"loop\":true")), CancellationToken.None);
+        await d.DispatchAsync(Msg("output.setBackground", Video(@"C:\Videos\a.mp4", ",\"loop\":false")), CancellationToken.None);
+        Assert.Equal([true, true, true, false], output.Backgrounds.Select(b => b.Loop));
+        // El fundido y el color de reserva no dependen del bucle: es una capa más, no un modo nuevo.
+        Assert.All(output.Backgrounds, b => Assert.Equal((BackgroundKind.Video, "#102030"), (b.Kind, b.Color)));
+    }
+
+    [Fact]
+    public async Task The_layer_with_and_without_loop_are_different_states_so_changing_only_the_loop_is_published_without_restarting_the_media()
+    {
+        var a = new BackgroundLayer(BackgroundKind.Video, "#000000", "file:///C:/v.mp4", "v.mp4", true, 0, null, 0, true);
+        var state = OutputState.Initial.WithBackground(a);
+        var next = state.WithBackground(a with { Loop = false });
+        Assert.NotEqual(state, next);
+        Assert.Equal(0, next.Background.Retry);   // un cambio de bucle NO es un «reintentar»: el motor no recarga el video
+        Assert.Equal(1, state.WithBackground(a).Background.Retry);   // reaplicar lo MISMO sí sube el reintento (comportamiento de siempre)
+    }
+
+    [Fact]
     public async Task A_valid_video_reaches_the_output_with_only_the_validated_file_url()
     {
         var (d, output, _) = Create();

@@ -42,7 +42,7 @@ public sealed record OutputRecoverPayload(OutputPauseReason? Reason);
 /// <c>output.setBackground</c>. <c>Kind</c> none/color no usan <c>Path</c>; image/video exigen una ruta local que el backend valida (ver <c>MediaPathValidator</c>);
 /// su extensión debe corresponder al tipo. <c>Color</c> es el color del fondo (color) o el de reserva si el medio falla (null = el actual o #000000).
 /// </summary>
-public sealed record OutputSetBackgroundPayload(BackgroundKind Kind, string? Path, string? Color, bool Muted, int TransitionMs);
+public sealed record OutputSetBackgroundPayload(BackgroundKind Kind, string? Path, string? Color, bool Muted, int TransitionMs, bool? Loop = null);
 
 /// <summary>
 /// <c>output.showContent</c>: un slide (los textos de sus bloques) con su tema y la duración del crossfade. <c>Origin</c> (v13): solo ids; lo manda la pestaña de listas para que el

@@ -121,8 +121,8 @@ export function SongEditor({ controller, connected, onDropFile }: { controller: 
                 onChange={(ev) => {
                   const kind = ev.target.value;
                   controller.setBackground(kind === "none" ? null
-                    : kind === "media" ? { kind, path: null, color: null, muted: true, mediaId: e.background?.kind === "media" ? e.background.mediaId : null }
-                    : { kind, path: kind === "color" ? null : (e.background?.path ?? ""), color: kind === "color" ? (e.background?.color ?? "#1e3a8a") : (e.background?.color ?? null), muted: e.background?.muted ?? true, mediaId: null });
+                    : kind === "media" ? { kind, path: null, color: null, muted: true, mediaId: e.background?.kind === "media" ? e.background.mediaId : null, loop: e.background?.loop ?? true }
+                    : { kind, path: kind === "color" ? null : (e.background?.path ?? ""), color: kind === "color" ? (e.background?.color ?? "#1e3a8a") : (e.background?.color ?? null), muted: e.background?.muted ?? true, mediaId: null, loop: e.background?.loop ?? true });
                 }}
               >
                 <option value="none">Ninguno (no tocar el fondo actual)</option>
@@ -134,7 +134,7 @@ export function SongEditor({ controller, connected, onDropFile }: { controller: 
             </Field>
             {e.background?.kind === "media" && (
               <Field label="Video o imagen de la biblioteca (siempre una copia local, no el USB)">
-                <LibraryPicker kinds={["video", "image"]} label="Medio de fondo de la canción" value={e.background.mediaId} onChange={(mediaId) => { controller.setBackground({ kind: "media", path: null, color: null, muted: true, mediaId }); }} />
+                <LibraryPicker kinds={["video", "image"]} label="Medio de fondo de la canción" value={e.background.mediaId} onChange={(mediaId) => { controller.setBackground({ kind: "media", path: null, color: null, muted: true, mediaId, loop: e.background?.loop ?? true }); }} />
               </Field>
             )}
             {e.background && e.background.kind !== "color" && e.background.kind !== "media" && (
@@ -146,20 +146,29 @@ export function SongEditor({ controller, connected, onDropFile }: { controller: 
                   placeholder="C:\Fondos\fondo.mp4"
                   onChange={(ev) => {
                     const path = cleanPath(ev.target.value);
-                    controller.setBackground({ ...e.background, kind: path === "" ? e.background?.kind ?? "video" : kindOfPath(path), path, color: e.background?.color ?? null, muted: e.background?.muted ?? true, mediaId: null });
+                    controller.setBackground({ ...e.background, kind: path === "" ? e.background?.kind ?? "video" : kindOfPath(path), path, color: e.background?.color ?? null, muted: e.background?.muted ?? true, mediaId: null, loop: e.background?.loop ?? true });
                   }}
                 />
               </Field>
             )}
             {e.background?.kind === "color" && (
               <Field label="Color">
-                <input className="h-10 w-24 rounded-md border-2" type="color" value={(e.background.color ?? "#1e3a8a").slice(0, 7)} onChange={(ev) => { controller.setBackground({ ...e.background, kind: "color", path: null, color: ev.target.value, muted: true, mediaId: null }); }} />
+                <input className="h-10 w-24 rounded-md border-2" type="color" value={(e.background.color ?? "#1e3a8a").slice(0, 7)} onChange={(ev) => { controller.setBackground({ ...e.background, kind: "color", path: null, color: ev.target.value, muted: true, mediaId: null, loop: e.background?.loop ?? true }); }} />
               </Field>
             )}
             {e.background?.kind === "video" && (
               <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={e.background.muted} onChange={(ev) => { controller.setBackground({ ...e.background, kind: "video", path: e.background?.path ?? null, color: e.background?.color ?? null, muted: ev.target.checked, mediaId: null }); }} />
+                <input type="checkbox" checked={e.background.muted} onChange={(ev) => { controller.setBackground({ ...e.background, kind: "video", path: e.background?.path ?? null, color: e.background?.color ?? null, muted: ev.target.checked, mediaId: null, loop: e.background?.loop ?? true }); }} />
                 Silenciado
+              </label>
+            )}
+            {(e.background?.kind === "video" || e.background?.kind === "media") && (
+              <label className="flex flex-col gap-0.5 text-sm" data-testid="song-bg-loop">
+                <span className="flex items-center gap-2">
+                  <input type="checkbox" aria-label="Repetir el video de fondo" checked={e.background.loop} onChange={(ev) => { controller.setBackground({ kind: e.background?.kind ?? "video", path: e.background?.path ?? null, color: e.background?.color ?? null, muted: e.background?.muted ?? true, mediaId: e.background?.mediaId ?? null, loop: ev.target.checked }); }} />
+                  Repetir el video de fondo
+                </span>
+                {!e.background.loop && <span className="text-xs font-semibold text-amber-900">Sin bucle, el video se reproduce una vez y se queda en su último fotograma. (Solo cuenta si el fondo es un video.)</span>}
               </label>
             )}
           </div>

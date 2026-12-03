@@ -8,6 +8,8 @@ export interface BackgroundSpec {
   /** URL `file:///` ya validada por el backend; la salida no valida nada. */
   mediaUrl: string | null;
   muted: boolean;
+  /** v20: el video se repite (por defecto sí). Sin bucle se queda en su ÚLTIMO fotograma: terminar NO es un fallo ni vuelve al color de reserva. Se puede cambiar sobre la marcha sin remontar. */
+  loop?: boolean;
   transitionMs: number;
   /**
    * Contador de reintentos del MISMO medio (v9). Si sube y ese medio había fallado, se vuelve a intentar una vez; si el medio se reproduce bien, se ignora
@@ -287,6 +289,12 @@ export function createSingleVideoEngine(container: HTMLElement, options: EngineO
         return;
       }
       ensurePlaying(layer);
+      if (video.ended && !video.loop) {
+        // Terminó sin bucle: se queda en su último fotograma a propósito. No es un atasco (currentTime ya no avanza) y no se recarga.
+        layer.lastTime = video.currentTime;
+        layer.lastMoveAt = now;
+        return;
+      }
       if (video.currentTime !== layer.lastTime) {
         layer.lastTime = video.currentTime;
         layer.lastMoveAt = now;
@@ -340,7 +348,7 @@ export function createSingleVideoEngine(container: HTMLElement, options: EngineO
     if (kind === "video") {
       const video = el as HTMLVideoElement;
       video.muted = s.muted;
-      video.loop = true;        // bucle por el atributo nativo (ver BackgroundEngine: aquí se puede cambiar por dos videos más adelante)
+      video.loop = s.loop !== false;   // bucle por el atributo nativo (ver BackgroundEngine: aquí se puede cambiar por dos videos más adelante); sin bucle se queda en el último fotograma
       video.autoplay = true;
       video.playsInline = true;
       video.preload = "auto";
@@ -349,6 +357,7 @@ export function createSingleVideoEngine(container: HTMLElement, options: EngineO
       on("loadeddata", () => { ready(layer); });
       on("canplay", () => { ready(layer); disarmStall(layer); });
       on("playing", () => { disarmStall(layer); });
+      on("ended", () => { disarmStall(layer); });   // sin bucle: se queda en el último fotograma
       on("timeupdate", () => { disarmStall(layer); });
       on("error", () => {
         const code = video.error?.code;
@@ -362,6 +371,7 @@ export function createSingleVideoEngine(container: HTMLElement, options: EngineO
         if (doc.hidden || suspended || layer.released || layer.state === "leaving" || layer.stallTimer !== null) return;
         layer.stallTimer = setTimeout(() => {
           layer.stallTimer = null;
+          if (video.ended && !video.loop) return;   // terminó sin bucle: no es un atasco
           softFail(layer, "stalled", "stalled");
         }, stallMs);
       });
@@ -422,8 +432,27 @@ export function createSingleVideoEngine(container: HTMLElement, options: EngineO
           return;
         }
         wantedRetry = retry;
-        // El mismo medio (p. ej. cambió el texto): NO se toca el elemento. Solo puede cambiar el silencio.
-        for (const layer of layers) if (layer.kind === "video" && layer.state !== "leaving") (layer.el as HTMLVideoElement).muted = next.muted;
+        // El mismo medio (p. ej. cambió el texto): NO se toca el elemento. Solo puede cambiar el silencio y el bucle.
+        const wantLoop = next.loop !== false;
+        for (const layer of layers) {
+          if (layer.kind !== "video" || layer.state === "leaving") continue;
+          const video = layer.el as HTMLVideoElement;
+          video.muted = next.muted;
+          if (video.loop !== wantLoop) {
+            video.loop = wantLoop;
+            // Volver a activar el bucle en un video que ya había terminado lo hace arrancar de nuevo; sin esto se quedaría en el último fotograma.
+            if (wantLoop && video.ended) {
+              try { video.currentTime = 0; } catch { /* sin metadatos todavía */ }
+              layer.attempt = 0;
+              layer.lastTime = 0;
+              layer.lastMoveAt = Date.now();
+              try {
+                const attempt = (): Promise<void> | undefined => video.play();   // en algunos entornos (y en los tests de DOM) play() no devuelve promesa
+                attempt()?.catch(() => undefined);
+              } catch { /* el vigilante de avance lo atiende */ }
+            }
+          }
+        }
         return;
       }
       wantedKey = key;

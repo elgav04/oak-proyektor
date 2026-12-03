@@ -295,7 +295,7 @@ internal sealed class MediaSetBackgroundHandler(IMediaRepository media, MediaSto
         if (!result.IsValid) throw new IpcException(MediaErrorCodes.MissingFile, result.Message ?? MediaRules.MessageFor(MediaErrorCodes.MissingFile));
         var media2 = result.Media!;
         var kind = item.Kind == MediaItemKind.Video ? BackgroundKind.Video : BackgroundKind.Image;
-        output.SetBackground(new BackgroundLayer(kind, BackgroundLayer.DefaultColor, media2.Url, item.Name, r.Muted, r.TransitionMs, null));
+        output.SetBackground(new BackgroundLayer(kind, BackgroundLayer.DefaultColor, media2.Url, item.Name, r.Muted, r.TransitionMs, null, 0, r.Loop ?? true));
         return null;
     }
 }

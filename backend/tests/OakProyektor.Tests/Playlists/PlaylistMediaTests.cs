@@ -296,8 +296,8 @@ public sealed class PlaylistMediaTests : IAsyncLifetime
 
         var result = await fresh.Initializer.InitializeAsync(CancellationToken.None);
 
-        Assert.Equal((13, 15), (result.FromVersion, result.ToVersion));
-        Assert.Equal([14, 15], result.Applied);
+        Assert.Equal((13, 16), (result.FromVersion, result.ToVersion));
+        Assert.Equal([14, 15, 16], result.Applied);
         Assert.NotNull(result.BackupPath);   // copia previa a migrar
         Assert.True(File.Exists(result.BackupPath));
         await using var d = await fresh.OpenAsync();

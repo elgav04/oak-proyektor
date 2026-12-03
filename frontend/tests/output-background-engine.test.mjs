@@ -239,6 +239,67 @@ test("stalled: solo falla si el video no avanza durante stallMs, y antes se reca
   assert.equal(videos().length, 0);
 });
 
+// ───────────── bucle opcional del fondo (v20) ─────────────
+
+const endedNow = (el) => Object.defineProperty(el, "ended", { configurable: true, value: true });
+
+test("BUCLE: por defecto se repite (igual que siempre); con loop:false el video nace sin bucle", () => {
+  const a = setup();
+  a.engine.apply(video("file:///C:/v/a.mp4"));            // sin el campo = bucle
+  assert.equal(a.videos()[0].loop, true);
+  const b = setup();
+  b.engine.apply(video("file:///C:/v/b.mp4", { loop: false }));
+  assert.equal(b.videos()[0].loop, false);
+});
+
+test("BUCLE: activarlo o quitarlo sobre el MISMO medio no lo remonta ni lo reinicia (mismo nodo, mismo currentTime, sin recargar)", () => {
+  const { engine, videos } = setup();
+  engine.apply(video("file:///C:/v/a.mp4")); const [v] = videos(); ready(v);
+  v.currentTime = 7.5;
+  const loads = v.__loads;
+  engine.apply(video("file:///C:/v/a.mp4", { loop: false }));
+  assert.equal(videos()[0], v); assert.equal(v.loop, false); assert.equal(v.currentTime, 7.5); assert.equal(v.__loads, loads);
+  engine.apply(video("file:///C:/v/a.mp4", { loop: true }));
+  assert.equal(videos()[0], v); assert.equal(v.loop, true); assert.equal(v.currentTime, 7.5); assert.equal(v.__loads, loads);
+});
+
+test("BUCLE: sin bucle, al terminar se queda en su ÚLTIMO fotograma: no es un atasco, no se recarga, no avisa de fallo y el nodo sigue en pantalla", async () => {
+  const { engine, videos, failures } = setup({ stallMs: 30, watchMs: 20 });
+  engine.apply(video("file:///C:/v/a.mp4", { loop: false })); const [v] = videos(); ready(v);
+  v.currentTime = 30;
+  const loads = v.__loads;
+  endedNow(v);
+  fire(v, "ended");
+  fire(v, "stalled");        // Chromium también suele soltar `stalled` al llegar al final
+  await sleep(250);          // varias veces stallMs y watchMs: un video sin bucle detenido NO debe darse por atascado
+  assert.deepEqual(failures, []);
+  assert.equal(videos().length, 1); assert.equal(videos()[0], v);
+  assert.equal(v.__loads, loads, "no se recargó");
+  assert.equal(v.style.opacity, "1", "sigue visible (último fotograma), no cayó al color de reserva");
+});
+
+test("BUCLE: un video SIN bucle que de verdad se congela a mitad (no terminó) sigue contando como atasco", async () => {
+  const { engine, videos, failures } = setup({ stallMs: 30, watchMs: 20 });
+  engine.apply(video("file:///C:/v/a.mp4", { loop: false })); const [v] = videos(); ready(v);
+  v.currentTime = 10;        // no avanza y `ended` es falso
+  await sleep(150);          // primer atasco: se recarga el MISMO elemento una vez
+  assert.equal(v.__loads >= 1, true);
+  ready(v);                  // la recarga tampoco avanza
+  await sleep(250);
+  assert.deepEqual(failures.map((f) => f.reason), ["stalled"], "la protección contra atascos reales sigue activa");
+});
+
+test("BUCLE: volver a activarlo en un video que ya había terminado lo hace arrancar de nuevo", () => {
+  const { engine, videos } = setup();
+  engine.apply(video("file:///C:/v/a.mp4", { loop: false })); const [v] = videos(); ready(v);
+  v.currentTime = 30; endedNow(v);
+  fire(v, "ended");
+  engine.apply(video("file:///C:/v/a.mp4", { loop: true }));
+  assert.equal(v.loop, true);
+  assert.equal(v.currentTime, 0, "vuelve al principio");
+  assert.equal(videos()[0], v, "mismo nodo");
+});
+
 test("stalled con la ventana oculta no se arma ni se juzga; al volver se vuelve a vigilar", async () => {
   const { engine, videos, failures } = setup({ stallMs: 30, ...NO_WATCH });
   engine.apply(video("file:///C:/v/a.mp4")); ready(videos()[0]);

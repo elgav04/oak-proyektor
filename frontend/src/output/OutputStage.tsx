@@ -34,7 +34,7 @@ function useCanvasTransform(): CanvasTransform {
   return transform;
 }
 
-const BLACK_BACKGROUND: BackgroundState = { kind: "none", color: "#000000", mediaUrl: null, fileName: null, muted: true, transitionMs: 0, warning: null, retry: 0 };
+const BLACK_BACKGROUND: BackgroundState = { kind: "none", color: "#000000", mediaUrl: null, fileName: null, muted: true, transitionMs: 0, warning: null, retry: 0, loop: true };
 const NO_CONTENT: ContentState = { slide: null, transitionMs: 0 };
 const NO_OVERLAYS: OverlayState = { alert: null };
 

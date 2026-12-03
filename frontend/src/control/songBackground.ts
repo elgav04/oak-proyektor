@@ -7,12 +7,13 @@ import type { SongBackgroundDto } from "@/ipc/protocol";
  * nunca para una canción sin fondo: no corta el que ya tenga la salida).
  */
 export function sendSongBackground(api: Pick<IpcClient, "send">, bg: SongBackgroundDto, transitionMs: number): string {
-  if (bg.kind === "media" && bg.mediaId !== null) return api.send("media.setBackground", { mediaId: bg.mediaId, muted: bg.muted, transitionMs });
+  if (bg.kind === "media" && bg.mediaId !== null) return api.send("media.setBackground", { mediaId: bg.mediaId, muted: bg.muted, transitionMs, loop: bg.loop });
   return api.send("output.setBackground", {
     kind: bg.kind === "color" ? "color" : bg.kind === "image" ? "image" : "video",
     path: bg.kind === "color" ? null : bg.path,
     color: bg.color,
     muted: bg.muted,
     transitionMs,
+    loop: bg.loop,
   });
 }

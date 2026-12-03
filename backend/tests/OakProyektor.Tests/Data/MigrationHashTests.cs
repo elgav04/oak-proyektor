@@ -32,6 +32,7 @@ public class MigrationHashTests
         [13] = "3f21136816cd18b8a8106c9a8d8cf4413351f95c092ff3d1c38c4e0a2e632a66",
         [14] = "053fc37945423c3350e5391c630e4d51cf758b49bbc6de65cfbe6fceab7f195b",
         [15] = "30f5e8b5d8ed59dc0db6a52501751a708ca5e46c290c7626d8c18e78f1f0568f",
+      [16] = "1f921fbf5ed502ce0e5ff5e0ef782bdf3a43fa743f42f5153137748929a3360f",
     };
 
     private static string Hash(string sql)

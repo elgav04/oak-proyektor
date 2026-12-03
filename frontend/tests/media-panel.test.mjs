@@ -274,7 +274,9 @@ test("controlador: renombrar, mover, borrar, carpetas, fondo y verificar mandan 
   assert.equal(b.commands.length, 0, "ni renombrar a lo mismo, ni a vacío, ni mover donde ya está");
   c.rename(dto, " Nuevo nombre "); c.move(dto, folder.id); c.useAsBackground(dto, true); c.verifyLibrary(); c.createFolder("Música"); c.createFolder("  "); c.renameFolder(c.store.getState().folders[0], "Videos 2"); await tick();
   assert.deepEqual(b.commands.map((x) => x.type), ["media.rename", "media.move", "media.setBackground", "media.verifyLibrary", "media.createFolder", "media.renameFolder"]);
-  assert.deepEqual(b.sent("media.setBackground")[0].payload, { mediaId: it.id, muted: true, transitionMs: 600 });
+  assert.deepEqual(b.sent("media.setBackground")[0].payload, { mediaId: it.id, muted: true, transitionMs: 600, loop: true }, "el fondo se repite por defecto");
+  c.useAsBackground(dto, true, false); await tick();
+  assert.equal(b.sent("media.setBackground")[1].payload.loop, false, "sin bucle: se manda loop:false");
   assert.equal(c.store.getState().items[0].name, "Nuevo nombre", "tras el evento media.changed se relee la lista");
 
   c.setFolder(folder.id); c.deleteFolder(c.store.getState().folders.find((f) => f.id === folder.id)); await tick(60);
@@ -299,12 +301,12 @@ test("controlador: tras leer la lista verifica lo pendiente con el reproductor o
 
 // ───────────────────────── la pestaña ─────────────────────────
 
-async function mount({ backend = createMediaBackend(), connected = true, run = null } = {}) {
+async function mount({ backend = createMediaBackend(), connected = true, run = null, onPlay = undefined } = {}) {
   const controller = createMediaController({ api: backend.client, run, refreshDelayMs: 5, verifierGapMs: 1 });
   const container = win.document.createElement("div");
   win.document.body.appendChild(container);
   const root = createRoot(container);
-  const render = async () => { await act(async () => { root.render(createElement(MediaTab, { controller, connected })); }); };
+  const render = async () => { await act(async () => { root.render(createElement(MediaTab, { controller, connected, onPlay })); }); };
   await render();
   await act(async () => { await sleep(60); });
   await render();
@@ -349,6 +351,31 @@ test("pestaña: filas con nombre, tipo, duración, códecs, tamaño, insignia y 
   assert.equal(byName("Roto").querySelector('[data-testid="media-badge"]').textContent, "No se puede usar");
   assert.equal([...byName("Roto").querySelectorAll("button")].some((x) => x.textContent === "Fondo"), false, "lo no soportado no se ofrece como fondo");
   assert.equal([...byName("Pista de prueba").querySelectorAll("button")].some((x) => x.textContent === "Fondo"), false, "una pista de audio tampoco");
+  await m.unmount();
+});
+
+test("pestaña: «Fondo en bucle» viene activado, avisa del último fotograma al quitarlo y manda loop con «Fondo»; «Repetir al reproducir» no se guarda y se manda en la reproducción", async () => {
+  const b = createMediaBackend();
+  b.addItem({ name: "Video de prueba", status: "ok" });
+  const played = [];
+  const m = await mount({ backend: b, onPlay: (item, startNow, loop) => played.push([item.name, startNow, loop]) });
+  const bgLoop = m.q('[data-testid="media-bg-loop"]');
+  assert.equal(bgLoop.checked, true, "el bucle del fondo es lo habitual");
+  assert.equal(m.q('[data-testid="media-bg-loop-note"]'), null);
+  await m.click(m.button(/^Fondo$/)); await m.settle();
+  assert.equal(b.sent("media.setBackground").at(-1).payload.loop, true);
+
+  await m.click(bgLoop);
+  assert.match(m.q('[data-testid="media-bg-loop-note"]').textContent, /último fotograma/);
+  await m.click(m.button(/^Fondo$/)); await m.settle();
+  assert.equal(b.sent("media.setBackground").at(-1).payload.loop, false);
+
+  const loopOnce = m.q('[data-testid="media-loop"]');
+  assert.equal(loopOnce.checked, false, "«Repetir al reproducir» arranca apagado");
+  await m.click(m.button(/En pantalla/));
+  await m.click(loopOnce);
+  await m.click(m.button(/En pantalla/));
+  assert.deepEqual(played.map((p) => p[2]), [false, true]);
   await m.unmount();
 });
 
@@ -439,7 +466,7 @@ test("pestaña: usar como fondo respeta «Fondo en silencio»; borrar pide confi
   b.addItem({ name: "Fondo", status: "ok" });
   const m = await mount({ backend: b });
   await m.click(m.button(/^Fondo$/)); await m.settle();
-  assert.deepEqual(b.sent("media.setBackground")[0].payload, { mediaId: 1, muted: true, transitionMs: 600 });
+  assert.deepEqual(b.sent("media.setBackground")[0].payload, { mediaId: 1, muted: true, transitionMs: 600, loop: true });
   await m.click(m.qa('input[type="checkbox"]')[0]);
   await m.click(m.button(/^Fondo$/)); await m.settle();
   assert.equal(b.sent("media.setBackground")[1].payload.muted, false);

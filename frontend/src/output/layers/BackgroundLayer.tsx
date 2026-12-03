@@ -42,9 +42,10 @@ export function BackgroundLayer({ background, onFailure, suspended = false, crea
   }, [createEngine]);
 
   const { kind, color, mediaUrl, muted, transitionMs, retry } = background;
+  const loop = (background.loop as boolean | undefined) !== false;   // un snapshot sin el campo (otra versión) se repite como siempre
   useEffect(() => {
-    engineRef.current?.apply({ kind, color, mediaUrl, muted, transitionMs, retry });
-  }, [kind, color, mediaUrl, muted, transitionMs, retry]);
+    engineRef.current?.apply({ kind, color, mediaUrl, muted, loop, transitionMs, retry });
+  }, [kind, color, mediaUrl, muted, loop, transitionMs, retry]);
 
   // Después de `apply`: un motor recién creado o un medio nuevo nacen ya suspendidos si el video sigue cubriendo.
   useEffect(() => {
